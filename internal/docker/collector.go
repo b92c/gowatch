@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/b92c/gowatch/internal/alert"
+	"github.com/b92c/gowatch/internal/audit"
 	"github.com/b92c/gowatch/internal/aws"
 	"github.com/b92c/gowatch/internal/trace"
 	"github.com/b92c/gowatch/pkg/metrics"
@@ -54,13 +55,14 @@ var (
 	cachedMemTotal uint64
 	cachedHostAt   time.Time
 
-	// settingsMutex guards globalAWSManager and the values below, which
-	// Configure may replace.
-	settingsMutex        sync.RWMutex
-	logTailLines         = defaultLogTailLines
-	historyMaxPoints     = metrics.MaxHistoryPoints
-	maxConcurrency       = defaultMaxConcurrency
-	includeAllContainers bool
+	// settingsMutex guards globalAWSManager, globalMultiHostManager, and the
+	// values below, which Configure may replace.
+	settingsMutex          sync.RWMutex
+	globalMultiHostManager *MultiHostManager
+	logTailLines           = defaultLogTailLines
+	historyMaxPoints       = metrics.MaxHistoryPoints
+	maxConcurrency         = defaultMaxConcurrency
+	includeAllContainers   bool
 )
 
 // Options tunes the collector. A zero value keeps the built-in default, so
@@ -69,6 +71,7 @@ var (
 type Options struct {
 	AWS                  aws.Options
 	AlertRules           []alert.AlertRule
+	Hosts                []HostEndpoint
 	LogTailLines         int
 	HistoryMaxPoints     int
 	MaxConcurrency       int
@@ -78,6 +81,7 @@ type Options struct {
 // Configure applies o to the collector. Call it once at startup, before the
 // collection loop begins; it is safe to call concurrently with collection.
 func Configure(o Options) {
+	var oldMH *MultiHostManager
 	settingsMutex.Lock()
 	if o.LogTailLines > 0 {
 		logTailLines = o.LogTailLines
@@ -94,11 +98,30 @@ func Configure(o Options) {
 	if o.AWS != (aws.Options{}) {
 		globalAWSManager = aws.NewAWSClientManagerWithOptions(o.AWS)
 	}
+	if len(o.Hosts) > 0 {
+		mh, err := NewMultiHostManager(o.Hosts, maxConcurrency)
+		if err != nil {
+			audit.Global().RecordAction("multihost_configure_error", err.Error())
+		} else {
+			oldMH = globalMultiHostManager
+			globalMultiHostManager = mh
+		}
+	}
 	settingsMutex.Unlock()
+
+	if oldMH != nil {
+		_ = oldMH.Close()
+	}
 
 	if o.AlertRules != nil {
 		globalAlertEngine.SetRules(o.AlertRules)
 	}
+}
+
+func currentMultiHostManager() *MultiHostManager {
+	settingsMutex.RLock()
+	defer settingsMutex.RUnlock()
+	return globalMultiHostManager
 }
 
 func currentMaxConcurrency() int {
@@ -215,6 +238,18 @@ func pruneStaleContainers(active []container.Summary) {
 	for _, c := range active {
 		activeIDs[c.ID] = struct{}{}
 	}
+	pruneByActiveIDs(activeIDs)
+}
+
+func pruneStaleContainerIDs(active []Container) {
+	activeIDs := make(map[string]struct{}, len(active))
+	for _, c := range active {
+		activeIDs[c.ID] = struct{}{}
+	}
+	pruneByActiveIDs(activeIDs)
+}
+
+func pruneByActiveIDs(activeIDs map[string]struct{}) {
 	statsMutex.Lock()
 	for id := range previousStats {
 		if _, ok := activeIDs[id]; !ok {
@@ -341,8 +376,10 @@ type Container struct {
 }
 
 func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers, error) {
+	start := time.Now()
 	cntList, err := apiClient.ContainerList(ctx, client.ContainerListOptions{All: currentIncludeAllContainers()})
 	if err != nil {
+		audit.Global().RecordCollection(time.Since(start), err)
 		return Containers{}, err
 	}
 
@@ -422,8 +459,28 @@ func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers,
 	}
 	wg.Wait()
 
-	pruneStaleContainers(cntList.Items)
 	containers.Host = getHostInfo(ctx, apiClient, totalMemAtomic.Load())
+
+	var mhErr error
+	if mh := currentMultiHostManager(); mh != nil {
+		var extraC []Container
+		var extraEval []alert.ContainerEvaluatorData
+		var extraHost metrics.HostInfo
+		extraC, extraEval, extraHost, mhErr = mh.CollectFromHosts(ctx)
+		if mhErr != nil {
+			audit.Global().Debug("multihost_collect", mhErr.Error())
+		}
+		if len(extraC) > 0 {
+			containers.C = append(containers.C, extraC...)
+			evalData = append(evalData, extraEval...)
+			containers.Host.CPUCount += extraHost.CPUCount
+			containers.Host.MemTotal += extraHost.MemTotal
+			containers.Host.MemFree += extraHost.MemFree
+		}
+	}
+	if mhErr == nil {
+		pruneStaleContainerIDs(containers.C)
+	}
 
 	for _, c := range containers.C {
 		serviceName := c.Service
@@ -457,6 +514,7 @@ func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers,
 	}
 	containers.AWS = awsMgr.GetState()
 	containers.Alerts = globalAlertEngine.Evaluate(evalData, containers.Host)
+	audit.Global().RecordCollection(time.Since(start), nil)
 
 	return containers, nil
 }

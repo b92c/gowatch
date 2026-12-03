@@ -54,8 +54,28 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.Tracing.validate()...)
 	errs = append(errs, c.Layout.validate()...)
 	errs = append(errs, c.Performance.validate(c.RefreshInterval)...)
+	errs = append(errs, validateHosts(c.Hosts)...)
 
 	return errors.Join(errs...)
+}
+
+func validateHosts(hosts []HostConfig) []error {
+	var errs []error
+	seen := make(map[string]struct{}, len(hosts))
+	for i, h := range hosts {
+		name := strings.TrimSpace(h.Name)
+		if name == "" {
+			errs = append(errs, fmt.Errorf("hosts[%d].name must not be empty", i))
+		} else if _, exists := seen[name]; exists {
+			errs = append(errs, fmt.Errorf("hosts[%d].name %q is duplicated; host names must be unique", i, name))
+		} else {
+			seen[name] = struct{}{}
+		}
+		if strings.TrimSpace(h.Address) == "" {
+			errs = append(errs, fmt.Errorf("hosts[%d].address must not be empty", i))
+		}
+	}
+	return errs
 }
 
 func (p PerformanceConfig) validate(refreshInterval time.Duration) []error {

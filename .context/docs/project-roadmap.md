@@ -36,8 +36,7 @@ Status checked against the code in October 2026. Legend:
 
 **By phase** (the gaps are listed under each phase and item below)
 
-- Phases 1–5 ✅: done.
-- Phase 6 🟡: P6.1 ✅ done (bounded parallel collection, HTTP connection pooling, adaptive polling, in-place history compaction with isolated clones, stale container pruning, 30s host info TTL cache, single-pass `ParseStats`, reusable frame-safe `ParseLogs` buffer, fast-path & span dedup in `internal/trace`); P6.2–P6.4 ⚪ not started.
+- Phases 1–6 ✅: done (Phase 6 includes P6.1 parallel/adaptive polling & memory optimization, P6.2 multi-host & SSH tunneling, P6.3 audit trail & self-metrics, P6.4 JSON/YAML snapshots, HTML reports, REST API & Prometheus `/metrics` endpoint).
 - Phase 7 ⚪: not started.
 
 ---
@@ -192,29 +191,29 @@ Status: the alerts list (`w`) shows the active alerts and the resolved ones unti
 
 ---
 
-## Phase 6: Performance & Advanced Features (Q3-Q4 2027) 🟡
+## Phase 6: Performance & Advanced Features (Q3-Q4 2027) ✅
 
-P6.1 is complete; P6.2–P6.4 have not started.
+All items in Phase 6 (P6.1–P6.4) are complete.
 
 **P6.1 - Performance Optimization** ✅
 - Adaptive Docker polling (`AdaptivePoller` in `internal/docker/adaptive.go`, `performance.*` config)
 - Connection pooling (`NewPooledHTTPClient`) and bounded parallel container collection (`max_concurrency`)
 - Memory management for 100+ containers (in-place `trimHistory` with isolated `slices.Clone` return, stale container pruning, 30s TTL cache for static host `NCPU`/`MemTotal`, single-pass `ParseStats`, reusable frame-safe buffer in `ParseLogs`, fast-path + span deduplication in `internal/trace`)
 
-**P6.2 - Multi-host Monitoring**
-- Multiple Docker daemons
-- SSH tunnel support
-- Unified dashboard
+**P6.2 - Multi-host Monitoring** ✅
+- Multiple Docker daemons (`MultiHostManager` in `internal/docker/multihost.go`, `hosts:` config)
+- SSH tunnel support (`ssh://` dialer via `docker system dial-stdio`)
+- Unified dashboard (`<host>/<service>` prefixing and `gowatch.host` label)
 
-**P6.3 - Audit & Logging**
-- Application audit trail
-- Debug logging
-- Self-metrics
+**P6.3 - Audit & Logging** ✅
+- Application audit trail (`internal/audit/audit.go`, `audit.log_file` with `0600` persistence)
+- Debug logging (`audit.debug`)
+- Self-metrics (`audit.SelfMetrics` tracking heap, goroutines, GC, and collection latency)
 
-**P6.4 - Export & Reporting**
-- Dashboard snapshots (JSON/YAML)
-- HTML reports
-- REST API and Prometheus endpoint
+**P6.4 - Export & Reporting** ✅
+- Dashboard snapshots (JSON/YAML via `internal/report/report.go` and `Ctrl+R` shortcut)
+- HTML reports (`html/template` auto-escaped reports)
+- REST API and Prometheus endpoint (`internal/report/server.go` serving `/metrics`, `/api/v1/snapshot`, `/api/v1/report.html`, `/api/v1/audit`)
 
 ---
 

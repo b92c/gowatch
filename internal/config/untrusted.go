@@ -37,6 +37,18 @@ func (c *Config) untrustedSettings(path string) error {
 	if c.Tracing.Exporter.Enabled || c.Tracing.Exporter.Endpoint != "" {
 		errs = append(errs, fmt.Errorf("%s: tracing.exporter is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
 	}
+	if len(c.Hosts) > 0 {
+		errs = append(errs, fmt.Errorf("%s: hosts is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if c.Audit.Enabled || c.Audit.LogFile != "" {
+		errs = append(errs, fmt.Errorf("%s: audit is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if c.Reporting.API.Enabled {
+		errs = append(errs, fmt.Errorf("%s: reporting.api.enabled: true is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if addr := c.Reporting.API.Address; addr != "" && !isLoopbackAddress(addr) {
+		errs = append(errs, fmt.Errorf("%s: reporting.api.address %q is not honored from the working-directory gowatch.yaml unless it is 127.0.0.1, [::1] or localhost; %s", path, addr, advice))
+	}
 	return errors.Join(errs...)
 }
 

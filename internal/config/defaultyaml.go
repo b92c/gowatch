@@ -182,6 +182,7 @@ layout:
 #   cycle_log_level        l, L      cycle the minimum log level
 #   cycle_status           o, O      cycle the container status filter
 #   export_logs            e, E      export the shown logs to JSON
+#   export_report          ctrl+r    export HTML report and snapshot
 #   clear_filter           esc       clear all filters (closes the alerts list first)
 #   toggle_alerts          w, W      show or hide the alerts list
 #   acknowledge_alert      y, Y      acknowledge the selected alert
@@ -198,6 +199,25 @@ keybindings:
   #   quit: ["q", "x"]
   #   scroll_down: ["down", "j"]
   #   scroll_up: ["up", "k"]
+
+# Multi-host Docker endpoints (allowed in ~/.gowatch/config.yaml or --config).
+# hosts:
+#   - name: local
+#     address: unix:///var/run/docker.sock
+#   - name: prod-1
+#     address: ssh://ops@prod-1.example.com
+
+# Audit logging (allowed in ~/.gowatch/config.yaml or --config).
+# audit:
+#   enabled: false
+#   log_file: ""
+#   debug: false
+
+# Reporting HTTP API (allowed in ~/.gowatch/config.yaml or --config).
+# reporting:
+#   api:
+#     enabled: false
+#     address: "127.0.0.1:9090"
 `)
 
 	return []byte(b.String())

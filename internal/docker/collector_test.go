@@ -34,14 +34,18 @@ func uniqueID(prefix string) string {
 func saveSettings(t *testing.T) {
 	t.Helper()
 	settingsMutex.RLock()
-	tail, history, conc, incAll, manager := logTailLines, historyMaxPoints, maxConcurrency, includeAllContainers, globalAWSManager
+	tail, history, conc, incAll, manager, mhMgr := logTailLines, historyMaxPoints, maxConcurrency, includeAllContainers, globalAWSManager, globalMultiHostManager
 	settingsMutex.RUnlock()
 	resetHostInfoCache()
 
 	t.Cleanup(func() {
 		settingsMutex.Lock()
-		logTailLines, historyMaxPoints, maxConcurrency, includeAllContainers, globalAWSManager = tail, history, conc, incAll, manager
+		createdMH := globalMultiHostManager
+		logTailLines, historyMaxPoints, maxConcurrency, includeAllContainers, globalAWSManager, globalMultiHostManager = tail, history, conc, incAll, manager, mhMgr
 		settingsMutex.Unlock()
+		if createdMH != nil && createdMH != mhMgr {
+			_ = createdMH.Close()
+		}
 		resetHostInfoCache()
 		globalAlertEngine.SetRules(alert.DefaultRules())
 		// Alerts raised through the global engine would otherwise outlive the
@@ -492,5 +496,82 @@ func TestWatchContainersParallel100Containers(t *testing.T) {
 	}
 	if calls := infoCalls.Load(); calls != 1 {
 		t.Errorf("apiClient.Info called %d times within cache TTL, want 1", calls)
+	}
+}
+
+func TestWatchContainersMultiHostPreservesRemoteHistory(t *testing.T) {
+	saveSettings(t)
+
+	localID := uniqueID("local-mh")
+	remoteID := uniqueID("remote-mh")
+	forgetContainer(t, localID)
+	forgetContainer(t, remoteID)
+
+	newTestDaemon := func(id, service string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/containers/json"):
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode([]container.Summary{{
+					ID:     id,
+					Image:  "alpine:latest",
+					State:  "running",
+					Status: "Up",
+					Labels: map[string]string{"com.docker.compose.service": service},
+				}})
+			case strings.HasSuffix(r.URL.Path, "/info"):
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"NCPU": 4, "MemTotal": 8 << 30})
+			case strings.HasSuffix(r.URL.Path, "/stats"):
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"memory_stats":{"usage":1048576}}`))
+			case strings.HasSuffix(r.URL.Path, "/logs"):
+				w.WriteHeader(http.StatusOK)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+	}
+
+	localSrv := newTestDaemon(localID, "local-svc")
+	defer localSrv.Close()
+	remoteSrv := newTestDaemon(remoteID, "remote-svc")
+	defer remoteSrv.Close()
+
+	localClient, err := client.New(
+		client.WithHost("tcp://"+strings.TrimPrefix(localSrv.URL, "http://")),
+		client.WithScheme("http"),
+		client.WithAPIVersion("1.52"),
+	)
+	if err != nil {
+		t.Fatalf("client.New() error = %v", err)
+	}
+	defer func() { _ = localClient.Close() }()
+
+	Configure(Options{
+		MaxConcurrency: 4,
+		Hosts:          []HostEndpoint{{Name: "edge", Address: remoteSrv.URL}},
+	})
+
+	if _, err := WatchContainers(context.Background(), localClient); err != nil {
+		t.Fatalf("first WatchContainers() error = %v", err)
+	}
+	got, err := WatchContainers(context.Background(), localClient)
+	if err != nil {
+		t.Fatalf("second WatchContainers() error = %v", err)
+	}
+
+	var remote *Container
+	for i := range got.C {
+		if got.C[i].ID == remoteID {
+			remote = &got.C[i]
+			break
+		}
+	}
+	if remote == nil {
+		t.Fatalf("remote container %q missing from WatchContainers output", remoteID)
+	}
+	if len(remote.CPUHistory) != 2 {
+		t.Errorf("len(remote.CPUHistory) = %d, want 2 (remote history must not be pruned by local list)", len(remote.CPUHistory))
 	}
 }
