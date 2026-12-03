@@ -97,7 +97,7 @@ func oracleEvents() []oracleEvent {
 
 	// Alt is tried on every key the dashboard binds (in the original or since)
 	// and on a few that nothing binds.
-	const withAlt = "qfdDaAwWcClL/?xjkgG1234 "
+	const withAlt = "qfdDaAwWcClL/?xjkgG123456 "
 	for r := rune(0x20); r <= 0x7e; r++ {
 		add(fmt.Sprintf("%q", r), tcell.KeyRune, r, tcell.ModNone)
 		if strings.ContainsRune(withAlt, r) {
@@ -298,7 +298,8 @@ func isAddedActionKeyEvent(name string) bool {
 	case "'o'", "'O'", "Alt+'o'", "Alt+'O'",
 		"'i'", "'I'", "Alt+'i'", "Alt+'I'",
 		"'y'", "'Y'", "Alt+'y'", "Alt+'Y'",
-		"'t'", "'T'", "Alt+'t'", "Alt+'T'":
+		"'t'", "'T'", "Alt+'t'", "Alt+'T'",
+		"Ctrl+R":
 		return true
 	}
 	return false

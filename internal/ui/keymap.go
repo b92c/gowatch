@@ -29,6 +29,7 @@ const (
 	ActionCycleLogLevel       Action = "cycle_log_level"
 	ActionCycleStatus         Action = "cycle_status"
 	ActionExportLogs          Action = "export_logs"
+	ActionExportReport        Action = "export_report"
 	ActionClearFilter         Action = "clear_filter"
 	ActionToggleAlerts        Action = "toggle_alerts"
 	ActionAcknowledgeAlert    Action = "acknowledge_alert"
@@ -70,6 +71,7 @@ var actionTable = []actionInfo{
 	{action: ActionCycleLogLevel, group: groupFilters, description: "Cycle the minimum log level"},
 	{action: ActionCycleStatus, group: groupFilters, description: "Cycle the container status filter"},
 	{action: ActionExportLogs, group: groupFilters, description: "Export the shown logs to JSON"},
+	{action: ActionExportReport, group: groupFilters, description: "Export HTML report and snapshot"},
 	{action: ActionClearFilter, group: groupFilters, description: "Clear all filters (closes the alerts list first)"},
 	{action: ActionToggleAlerts, group: groupAlerts, description: "Show or hide the alerts list"},
 	{action: ActionAcknowledgeAlert, group: groupAlerts, description: "Acknowledge the selected alert"},
@@ -370,6 +372,7 @@ var defaultPreset = map[Action][]string{
 	ActionCycleLogLevel:       {"l", "L"},
 	ActionCycleStatus:         {"o", "O"},
 	ActionExportLogs:          {"e", "E"},
+	ActionExportReport:        {"ctrl+r"},
 	ActionClearFilter:         {"esc"},
 	ActionToggleAlerts:        {"w", "W"},
 	ActionAcknowledgeAlert:    {"y", "Y"},

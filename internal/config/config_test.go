@@ -45,8 +45,62 @@ func TestDefaultMatchesLegacyValues(t *testing.T) {
 	if cfg.Performance.MaxConcurrency != 16 || cfg.Performance.MaxRefreshInterval != 10*time.Second || cfg.Performance.AdaptivePolling {
 		t.Errorf("Performance = %+v, want MaxConcurrency=16, MaxRefreshInterval=10s, AdaptivePolling=false", cfg.Performance)
 	}
+	if cfg.Reporting.API.Enabled || cfg.Reporting.API.Address != "127.0.0.1:9090" {
+		t.Errorf("Reporting.API = %+v, want Enabled=false, Address=127.0.0.1:9090", cfg.Reporting.API)
+	}
+	if len(cfg.Hosts) != 0 {
+		t.Errorf("Hosts = %+v, want empty", cfg.Hosts)
+	}
+	if cfg.Audit != (AuditConfig{}) {
+		t.Errorf("Audit = %+v, want zero value", cfg.Audit)
+	}
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("Default() must be valid: %v", err)
+	}
+}
+
+func TestHostsAuditAndReportingAreLoaded(t *testing.T) {
+	cfg, err := loadYAML(t, `
+hosts:
+  - name: local
+    address: unix:///var/run/docker.sock
+  - name: prod
+    address: ssh://ops@prod.example.com:2222
+audit:
+  enabled: true
+  log_file: /var/log/gowatch-audit.log
+  debug: true
+reporting:
+  api:
+    enabled: true
+    address: 127.0.0.1:9191
+`)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	wantHosts := []HostConfig{
+		{Name: "local", Address: "unix:///var/run/docker.sock"},
+		{Name: "prod", Address: "ssh://ops@prod.example.com:2222"},
+	}
+	if !reflect.DeepEqual(cfg.Hosts, wantHosts) {
+		t.Errorf("Hosts = %+v, want %+v", cfg.Hosts, wantHosts)
+	}
+	wantAudit := AuditConfig{
+		Enabled: true,
+		LogFile: "/var/log/gowatch-audit.log",
+		Debug:   true,
+	}
+	if cfg.Audit != wantAudit {
+		t.Errorf("Audit = %+v, want %+v", cfg.Audit, wantAudit)
+	}
+	wantReporting := ReportingConfig{
+		API: ReportingAPIConfig{
+			Enabled: true,
+			Address: "127.0.0.1:9191",
+		},
+	}
+	if cfg.Reporting != wantReporting {
+		t.Errorf("Reporting = %+v, want %+v", cfg.Reporting, wantReporting)
 	}
 }
 

@@ -88,6 +88,20 @@ func TestLoadRestrictsWorkingDirectoryLayer(t *testing.T) {
 		{name: "filters.persist from the home config is accepted", layer: "home", content: "filters:\n  persist: true\n"},
 		{name: "tracing.exporter from the working directory is rejected", layer: "work", content: "tracing:\n  exporter:\n    enabled: true\n    endpoint: http://localhost:4318/v1/traces\n",
 			wantErr: []string{"tracing.exporter", hint1, hint2}},
+		{name: "hosts from the working directory is rejected", layer: "work", content: "hosts:\n  - name: remote\n    address: ssh://ops@example.com\n",
+			wantErr: []string{"hosts", hint1, hint2}},
+		{name: "hosts from the home config is accepted", layer: "home", content: "hosts:\n  - name: remote\n    address: ssh://ops@example.com\n"},
+		{name: "audit.enabled from the working directory is rejected", layer: "work", content: "audit:\n  enabled: true\n",
+			wantErr: []string{"audit", hint1, hint2}},
+		{name: "audit.log_file from the working directory is rejected", layer: "work", content: "audit:\n  log_file: /tmp/audit.log\n",
+			wantErr: []string{"audit", hint1, hint2}},
+		{name: "audit from the home config is accepted", layer: "home", content: "audit:\n  enabled: true\n  log_file: /tmp/audit.log\n"},
+		{name: "reporting.api.enabled from the working directory is rejected", layer: "work", content: "reporting:\n  api:\n    enabled: true\n",
+			wantErr: []string{"reporting.api.enabled", hint1, hint2}},
+		{name: "reporting.api.address non-loopback from the working directory is rejected", layer: "work", content: "reporting:\n  api:\n    address: \"0.0.0.0:9090\"\n",
+			wantErr: []string{"reporting.api.address", "0.0.0.0:9090", hint1, hint2}},
+		{name: "reporting.api.address loopback from the working directory is accepted", layer: "work", content: "reporting:\n  api:\n    address: \"127.0.0.1:9095\"\n"},
+		{name: "reporting.api from --config is accepted", layer: "explicit", content: "reporting:\n  api:\n    enabled: true\n    address: \"0.0.0.0:9090\"\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,0 +1,240 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/moby/moby/api/types/container"
+)
+
+type fakeHostSpec struct {
+	containers []container.Summary
+	ncpu       int
+	memTotal   int64
+}
+
+func startFakeDockerServer(t *testing.T, spec fakeHostSpec) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(spec.containers)
+		case strings.HasSuffix(r.URL.Path, "/info"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"NCPU":     spec.ncpu,
+				"MemTotal": spec.memTotal,
+			})
+		case strings.HasSuffix(r.URL.Path, "/stats"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"memory_stats":{"usage":1048576}}`))
+		case strings.HasSuffix(r.URL.Path, "/logs"):
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestMultiHostCollectFromHosts(t *testing.T) {
+	saveSettings(t)
+
+	c1ID := uniqueID("mh-c1")
+	c2ID := uniqueID("mh-c2-1234567890")
+	forgetContainer(t, c1ID)
+	forgetContainer(t, c2ID)
+
+	srv1 := startFakeDockerServer(t, fakeHostSpec{
+		ncpu:     4,
+		memTotal: 8 << 30,
+		containers: []container.Summary{
+			{
+				ID:     c1ID,
+				Image:  "nginx:latest",
+				State:  "running",
+				Status: "Up",
+				Labels: map[string]string{
+					"com.docker.compose.service": "web",
+				},
+			},
+		},
+	})
+
+	srv2 := startFakeDockerServer(t, fakeHostSpec{
+		ncpu:     8,
+		memTotal: 16 << 30,
+		containers: []container.Summary{
+			{
+				ID:     c2ID,
+				Image:  "redis:7",
+				State:  "running",
+				Status: "Up",
+			},
+		},
+	})
+
+	endpoints := []HostEndpoint{
+		{Name: "alpha", Address: srv1.URL},
+		{Name: "beta", Address: "tcp://" + strings.TrimPrefix(srv2.URL, "http://")},
+	}
+
+	mgr, err := NewMultiHostManager(endpoints, 4)
+	if err != nil {
+		t.Fatalf("NewMultiHostManager() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := mgr.Close(); closeErr != nil {
+			t.Errorf("mgr.Close() error = %v", closeErr)
+		}
+	})
+
+	containers, evalData, hostInfo, err := mgr.CollectFromHosts(context.Background())
+	if err != nil {
+		t.Fatalf("CollectFromHosts() error = %v", err)
+	}
+	if len(containers) != 2 {
+		t.Fatalf("len(containers) = %d, want 2", len(containers))
+	}
+	if len(evalData) != 2 {
+		t.Fatalf("len(evalData) = %d, want 2", len(evalData))
+	}
+
+	byID := make(map[string]Container, len(containers))
+	for _, c := range containers {
+		byID[c.ID] = c
+	}
+
+	got1 := byID[c1ID]
+	if got1.Service != "alpha/web" {
+		t.Errorf("c1.Service = %q, want %q", got1.Service, "alpha/web")
+	}
+	if got1.Labels["gowatch.host"] != "alpha" {
+		t.Errorf("c1.Labels[gowatch.host] = %q, want %q", got1.Labels["gowatch.host"], "alpha")
+	}
+
+	got2 := byID[c2ID]
+	wantSvc2 := "beta/" + c2ID[:12]
+	if got2.Service != wantSvc2 {
+		t.Errorf("c2.Service = %q, want %q", got2.Service, wantSvc2)
+	}
+	if got2.Labels["gowatch.host"] != "beta" {
+		t.Errorf("c2.Labels[gowatch.host] = %q, want %q", got2.Labels["gowatch.host"], "beta")
+	}
+
+	if hostInfo.CPUCount != 12 {
+		t.Errorf("hostInfo.CPUCount = %d, want 12", hostInfo.CPUCount)
+	}
+	wantMemTotal := uint64(24 << 30)
+	if hostInfo.MemTotal != wantMemTotal {
+		t.Errorf("hostInfo.MemTotal = %d, want %d", hostInfo.MemTotal, wantMemTotal)
+	}
+	wantMemFree := wantMemTotal - 2*1048576
+	if hostInfo.MemFree != wantMemFree {
+		t.Errorf("hostInfo.MemFree = %d, want %d", hostInfo.MemFree, wantMemFree)
+	}
+}
+
+func TestMultiHostNewManagerValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		endpoints []HostEndpoint
+	}{
+		{
+			name:      "empty host name",
+			endpoints: []HostEndpoint{{Name: "", Address: "unix:///var/run/docker.sock"}},
+		},
+		{
+			name:      "empty address",
+			endpoints: []HostEndpoint{{Name: "prod", Address: ""}},
+		},
+		{
+			name:      "unsupported scheme",
+			endpoints: []HostEndpoint{{Name: "prod", Address: "ftp://example.com"}},
+		},
+		{
+			name:      "ssh host starting with dash",
+			endpoints: []HostEndpoint{{Name: "prod", Address: "ssh://-oProxyCommand=evil"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mgr, err := NewMultiHostManager(tt.endpoints, 4)
+			if err == nil {
+				_ = mgr.Close()
+				t.Fatal("NewMultiHostManager() = nil error, want non-nil")
+			}
+		})
+	}
+}
+
+func TestParseSSHArgs(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name:    "host only",
+			address: "ssh://docker.example.com",
+			want:    []string{"--", "docker.example.com", "docker", "system", "dial-stdio"},
+		},
+		{
+			name:    "user host and port",
+			address: "ssh://ops@docker.example.com:2222",
+			want:    []string{"-p", "2222", "--", "ops@docker.example.com", "docker", "system", "dial-stdio"},
+		},
+		{
+			name:    "user host port and socket path",
+			address: "ssh://ops@docker.example.com:2222/run/docker.sock",
+			want:    []string{"-p", "2222", "--", "ops@docker.example.com", "docker", "-H", "unix:///run/docker.sock", "system", "dial-stdio"},
+		},
+		{
+			name:    "host starting with dash is rejected",
+			address: "ssh://-oProxyCommand=id",
+			wantErr: true,
+		},
+		{
+			name:    "user starting with dash is rejected",
+			address: "ssh://-baduser@docker.example.com",
+			wantErr: true,
+		},
+		{
+			name:    "missing host is rejected",
+			address: "ssh:///var/run/docker.sock",
+			wantErr: true,
+		},
+		{
+			name:    "socket path with shell metacharacters is rejected",
+			address: "ssh://ops@docker.example.com/var/run/docker.sock;id",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseSSHArgs(tt.address)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("parseSSHArgs(%q) = %v, want error", tt.address, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseSSHArgs(%q) error = %v", tt.address, err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parseSSHArgs(%q) = %v, want %v", tt.address, got, tt.want)
+			}
+		})
+	}
+}

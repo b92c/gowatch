@@ -314,6 +314,7 @@ keybindings:
 | `cycle_log_level` | Cycle the minimum log level | `l`, `L` | `l`, `L` |
 | `cycle_status` | Cycle the container status filter | `o`, `O` | `o`, `O` |
 | `export_logs` | Export the logs on screen to a JSON file in the current directory (not while the search field has the focus) | `e`, `E` | `e`, `E` |
+| `export_report` | Export HTML report and snapshot | `Ctrl+R` | `Ctrl+R` |
 | `clear_filter` | Clear all filters, including the ones from the config file (closes the alerts list first when it is open) | `Esc` | `Esc` |
 | `toggle_alerts` | Show or hide the alerts list | `w`, `W` | `w`, `W` |
 | `acknowledge_alert` | Acknowledge the selected alert | `y`, `Y` | `y`, `Y` |

@@ -18,6 +18,7 @@ const (
 	defaultRefreshInterval    = 2 * time.Second
 	defaultTailLines          = 50
 	defaultOTLPAddress        = "127.0.0.1:4318"
+	defaultReportingAddress   = "127.0.0.1:9090"
 	defaultMaxConcurrency     = 16
 	defaultMaxRefreshInterval = 10 * time.Second
 )
@@ -34,12 +35,39 @@ type Config struct {
 	Theme           ThemeConfig       `yaml:"theme"`
 	Tracing         TracingConfig     `yaml:"tracing"`
 	Layout          LayoutConfig      `yaml:"layout"`
+	Reporting       ReportingConfig   `yaml:"reporting"`
+	Hosts           []HostConfig      `yaml:"hosts"`
+	Audit           AuditConfig       `yaml:"audit"`
 	Filters         FiltersConfig     `yaml:"filters"`
 	Alerts          AlertsConfig      `yaml:"alerts"`
+	Performance     PerformanceConfig `yaml:"performance"`
 	History         HistoryConfig     `yaml:"history"`
 	Logs            LogsConfig        `yaml:"logs"`
-	Performance     PerformanceConfig `yaml:"performance"`
 	RefreshInterval time.Duration     `yaml:"refresh_interval"`
+}
+
+// HostConfig defines a Docker daemon endpoint for multi-host monitoring.
+type HostConfig struct {
+	Name    string `yaml:"name"`
+	Address string `yaml:"address"`
+}
+
+// AuditConfig controls audit logging.
+type AuditConfig struct {
+	LogFile string `yaml:"log_file"`
+	Debug   bool   `yaml:"debug"`
+	Enabled bool   `yaml:"enabled"`
+}
+
+// ReportingConfig groups reporting and API server settings.
+type ReportingConfig struct {
+	API ReportingAPIConfig `yaml:"api"`
+}
+
+// ReportingAPIConfig controls the embedded reporting HTTP API.
+type ReportingAPIConfig struct {
+	Address string `yaml:"address"`
+	Enabled bool   `yaml:"enabled"`
 }
 
 // PerformanceConfig controls concurrency and adaptive polling behavior.
@@ -154,6 +182,11 @@ func Default() Config {
 			MaxConcurrency:     defaultMaxConcurrency,
 			MaxRefreshInterval: defaultMaxRefreshInterval,
 			AdaptivePolling:    false,
+		},
+		Reporting: ReportingConfig{
+			API: ReportingAPIConfig{
+				Address: defaultReportingAddress,
+			},
 		},
 	}
 }

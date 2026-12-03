@@ -836,4 +836,17 @@ func TestNewActionsFromPhases1To5(t *testing.T) {
 		}
 		d.Stop()
 	})
+
+	t.Run("export_report writes snapshot JSON and HTML report", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		d := newTestDashboard(t, Options{})
+		d.messageDelay = 10 * time.Millisecond
+		d.Update(sampleContainers())
+
+		d.handleInput(keyEvent(tcell.KeyCtrlR))
+		if got := d.helpBar.GetText(true); !strings.Contains(got, "Report exported:") {
+			t.Errorf("helpBar = %q, want Report exported message", got)
+		}
+		d.Stop()
+	})
 }

@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/b92c/gowatch/internal/audit"
 	"github.com/b92c/gowatch/internal/aws"
 	"github.com/b92c/gowatch/internal/config"
 	"github.com/b92c/gowatch/internal/docker"
 	"github.com/b92c/gowatch/internal/notify"
+	"github.com/b92c/gowatch/internal/report"
 	"github.com/b92c/gowatch/internal/trace"
 	"github.com/b92c/gowatch/internal/ui"
 	"github.com/moby/moby/client"
@@ -120,12 +122,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer apiClient.Close()
 
+	if cfg.Audit.Enabled || cfg.Audit.LogFile != "" || cfg.Audit.Debug {
+		audit.Global().Configure(cfg.Audit.LogFile, cfg.Audit.Debug)
+	}
+
+	hosts := make([]docker.HostEndpoint, len(cfg.Hosts))
+	for i, h := range cfg.Hosts {
+		hosts[i] = docker.HostEndpoint{Name: h.Name, Address: h.Address}
+	}
+
 	docker.Configure(docker.Options{
 		LogTailLines:         cfg.Logs.TailLines,
 		HistoryMaxPoints:     cfg.History.MaxPoints,
 		MaxConcurrency:       cfg.Performance.MaxConcurrency,
 		IncludeAllContainers: len(cfg.Filters.Status) > 0,
 		AlertRules:           cfg.Alerts.Rules(),
+		Hosts:                hosts,
 		AWS: aws.Options{
 			Region:      cfg.AWS.Region,
 			EndpointURL: cfg.AWS.EndpointURL,
@@ -179,6 +191,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}()
 	}
 
+	var reportSrv *report.Server
+	if cfg.Reporting.API.Enabled {
+		reportSrv = report.NewServer(cfg.Reporting.API.Address)
+		if err := reportSrv.Start(); err != nil {
+			fmt.Fprintf(stderr, "gowatch: reporting.api: %v\n", err)
+			return 1
+		}
+		defer func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), otlpShutdownTimeout)
+			defer cancel()
+			_ = reportSrv.Stop(stopCtx)
+		}()
+	}
+
 	var filterPersistPath string
 	if cfg.Filters.Persist && homeDir != "" {
 		filterPersistPath = filepath.Join(homeDir, ".gowatch", "filter_state.json")
@@ -204,6 +230,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			dashboard.ShowDaemonError(err)
 		} else {
 			dashboard.Update(containers)
+			if reportSrv != nil {
+				reportSrv.UpdateSnapshot(report.BuildSnapshot(time.Now(), containers, audit.Global().CollectSelfMetrics(), audit.Global().Entries()))
+			}
 		}
 
 		timer := time.NewTimer(poller.NextInterval(time.Since(start), containers))
@@ -221,6 +250,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 				}
 				dashboard.ClearDaemonError()
 				dashboard.Update(containers)
+				if reportSrv != nil {
+					reportSrv.UpdateSnapshot(report.BuildSnapshot(time.Now(), containers, audit.Global().CollectSelfMetrics(), audit.Global().Entries()))
+				}
 				timer.Reset(poller.NextInterval(time.Since(start), containers))
 			case <-ctx.Done():
 				return

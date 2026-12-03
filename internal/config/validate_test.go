@@ -134,6 +134,25 @@ func TestValidate(t *testing.T) {
 			c.RefreshInterval = 2 * time.Second
 			c.Performance.MaxRefreshInterval = time.Second
 		}, []string{"performance.max_refresh_interval"}},
+
+		{"valid hosts", func(c *Config) {
+			c.Hosts = []HostConfig{
+				{Name: "local", Address: "unix:///var/run/docker.sock"},
+				{Name: "remote", Address: "ssh://ops@remote.example.com"},
+			}
+		}, nil},
+		{"host with empty name", func(c *Config) {
+			c.Hosts = []HostConfig{{Name: "", Address: "unix:///var/run/docker.sock"}}
+		}, []string{"hosts[0].name"}},
+		{"host with empty address", func(c *Config) {
+			c.Hosts = []HostConfig{{Name: "local", Address: ""}}
+		}, []string{"hosts[0].address"}},
+		{"duplicate host names", func(c *Config) {
+			c.Hosts = []HostConfig{
+				{Name: "prod", Address: "unix:///var/run/docker.sock"},
+				{Name: "prod", Address: "tcp://10.0.0.2:2375"},
+			}
+		}, []string{"hosts[1].name", "unique"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 
+	"github.com/b92c/gowatch/internal/audit"
 	"github.com/b92c/gowatch/internal/docker"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -66,28 +67,35 @@ func (d *Dashboard) runAction(action Action) {
 	case ActionCycleLogLevel:
 		d.filterState.CycleMinLogLevel()
 		d.savePersistedFilters()
+		audit.Global().RecordAction("cycle_log_level", d.filterState.MinLogLevel.String())
 	case ActionCycleStatus:
 		d.filterState.CycleStatusFilter()
 		if len(d.filterState.StatusFilter) > 0 && d.filterState.StatusFilter[0] != "running" {
 			docker.Configure(docker.Options{IncludeAllContainers: true})
 		}
 		d.savePersistedFilters()
+		audit.Global().RecordAction("cycle_status", fmt.Sprintf("%v", d.filterState.StatusFilter))
 	case ActionToggleStatsSummary:
 		d.showStatsSummary = !d.showStatsSummary
 	case ActionToggleTraces:
 		d.toggleTracesModal()
+		audit.Global().RecordAction("toggle_traces", fmt.Sprintf("open=%t", d.showingTracesModal))
 	case ActionExportLogs:
 		d.exportLogs()
+	case ActionExportReport:
+		d.exportReport()
 	case ActionDockerView:
 		d.awsViewMode = false
 	case ActionAWSView:
 		d.awsViewMode = true
 	case ActionToggleAlerts:
 		d.toggleAlertsModal()
+		audit.Global().RecordAction("toggle_alerts", fmt.Sprintf("open=%t", d.showingAlertsModal))
 	case ActionAcknowledgeAlert:
 		d.acknowledgeSelectedAlert()
 	case ActionClearResolvedAlerts:
 		docker.GetGlobalAlertEngine().ClearResolvedAlerts()
+		audit.Global().RecordAction("clear_resolved_alerts", "")
 	case ActionClearFilter:
 		d.clearFilters()
 	case ActionHelp:
@@ -152,6 +160,7 @@ func (d *Dashboard) acknowledgeSelectedAlert() {
 
 	stats := engine.GetStats()
 	if acked {
+		audit.Global().RecordAction("acknowledge_alert", label)
 		d.showMessage(d.theme.Tag(d.theme.StatusOK) + tview.Escape(fmt.Sprintf("Alert acknowledged (%s) | Firing:%d Ack:%d Resolved:%d", label, stats.Firing, stats.Acknowledged, stats.Resolved)) + "[-]")
 		return
 	}

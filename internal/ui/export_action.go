@@ -7,8 +7,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/b92c/gowatch/internal/audit"
 	"github.com/b92c/gowatch/internal/docker"
 	"github.com/b92c/gowatch/internal/filter"
+	"github.com/b92c/gowatch/internal/report"
 	"github.com/b92c/gowatch/pkg/metrics"
 	"github.com/rivo/tview"
 )
@@ -21,17 +23,22 @@ const defaultExportMessageDelay = 5 * time.Second
 // filters, and the filters that let them through, so that an export describes
 // exactly the lines it writes even if a filter changed since.
 type shownSnapshot struct {
-	search   string
-	logs     []docker.FormattedLog
-	minLevel metrics.LogLevel
+	search     string
+	logs       []docker.FormattedLog
+	containers docker.Containers
+	minLevel   metrics.LogLevel
 }
 
-// rememberShown keeps a copy of the log lines that passed the filters in the
-// last update, with the search text and minimum level used: they are what
-// export_logs writes. Update runs on the collector's goroutine and the export
-// on the application's, hence the lock.
-func (d *Dashboard) rememberShown(fs filter.FilterState, logs []docker.FormattedLog) {
-	snap := shownSnapshot{logs: slices.Clone(logs), search: fs.SearchText, minLevel: fs.MinLogLevel}
+// rememberShown keeps a copy of the filtered snapshot and log lines from the
+// last update: they are what export_logs and export_report write. Update runs
+// on the collector's goroutine and exports run on the application's, hence the lock.
+func (d *Dashboard) rememberShown(fs filter.FilterState, filtered docker.Containers) {
+	snap := shownSnapshot{
+		containers: filtered,
+		logs:       slices.Clone(filtered.FlatLogs),
+		search:     fs.SearchText,
+		minLevel:   fs.MinLogLevel,
+	}
 	d.shownMu.Lock()
 	d.shown = snap
 	d.shownMu.Unlock()
@@ -61,7 +68,31 @@ func (d *Dashboard) exportLogs() {
 		d.showMessage(d.theme.Tag(d.theme.StatusError) + tview.Escape("Log export failed: "+err.Error()) + "[-]")
 		return
 	}
+	audit.Global().RecordAction("export_logs", fmt.Sprintf("%s (%d lines)", filepath.Base(path), len(logs)))
 	d.showMessage(d.theme.Tag(d.theme.StatusOK) + tview.Escape(fmt.Sprintf("Logs exported to %s (%d lines)", filepath.Base(path), len(logs))) + "[-]")
+}
+
+// exportReport writes a JSON snapshot and HTML report of the current dashboard
+// state to the current working directory.
+func (d *Dashboard) exportReport() {
+	snapData := d.shownCopy()
+	now := time.Now()
+	snap := report.BuildSnapshot(now, snapData.containers, audit.Global().CollectSelfMetrics(), audit.Global().Entries())
+
+	dir, err := os.Getwd()
+	var jsonPath, htmlPath string
+	if err == nil {
+		jsonPath, err = report.WriteSnapshotJSON(dir, now, snap)
+	}
+	if err == nil {
+		htmlPath, err = report.WriteHTMLReport(dir, now, snap)
+	}
+	if err != nil {
+		d.showMessage(d.theme.Tag(d.theme.StatusError) + tview.Escape("Report export failed: "+err.Error()) + "[-]")
+		return
+	}
+	audit.Global().RecordAction("export_report", filepath.Base(jsonPath)+", "+filepath.Base(htmlPath))
+	d.showMessage(d.theme.Tag(d.theme.StatusOK) + tview.Escape(fmt.Sprintf("Report exported: %s, %s", filepath.Base(jsonPath), filepath.Base(htmlPath))) + "[-]")
 }
 
 // showMessage replaces the text of the help bar, and of the bar of the "Docker

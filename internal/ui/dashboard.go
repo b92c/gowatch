@@ -260,7 +260,7 @@ func (d *Dashboard) savePersistedFilters() {
 func (d *Dashboard) Update(containers docker.Containers) {
 	fs := d.filterState // one copy for the filtering and for what the export records
 	filtered := filter.FilterContainers(containers, fs)
-	d.rememberShown(fs, filtered.FlatLogs)
+	d.rememberShown(fs, filtered)
 	d.serviceOrder = d.serviceOrder[:0]
 	for _, c := range containers.C {
 		d.serviceOrder = append(d.serviceOrder, serviceLabel(c))
