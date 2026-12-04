@@ -14,6 +14,7 @@ GoWatch is a lightweight, real-time monitoring tool **written in Go** for Docker
 - **Zero Configuration**: Auto-detects running containers and requires no setup
 - **Themes and Layout**: Optional YAML config with four built-in color themes (dark, light, solarized, nord), per-color overrides and a configurable panel layout
 - **Keyboard Shortcuts**: Remappable keys, a `vim` preset and an interactive help page (press `?`)
+- **Container & Resource Management**: Start, stop, restart, exec commands, attach an interactive shell, tune CPU/memory limits, inspect networks/volumes, and manage images & layers directly from dedicated modals (`Ctrl+K`, `Ctrl+V`, `Ctrl+G`)
 - **Development Focused**: Perfect for docker-compose environments and local microservice development
 - **Lightweight**: Minimal resource footprint, built in pure Go
 - **Future AWS Integration**: Planned support for AWS services like CloudWatch, XRay, Lambda, and CloudFormation
@@ -319,6 +320,9 @@ keybindings:
 | `toggle_alerts` | Show or hide the alerts list | `w`, `W` | `w`, `W` |
 | `acknowledge_alert` | Acknowledge the selected alert | `y`, `Y` | `y`, `Y` |
 | `clear_resolved_alerts` | Clear the resolved alerts (works on every screen) | `c`, `C` | `c`, `C` |
+| `manage_containers` | Open container control, exec, shell and limits modal | `Ctrl+K` | `Ctrl+K` |
+| `toggle_resources` | Open Docker networks and volumes inspector | `Ctrl+V` | `Ctrl+V` |
+| `toggle_images` | Open Docker images and layer tracking modal | `Ctrl+G` | `Ctrl+G` |
 | `scroll_up` | Scroll up a line | `↑` | `↑`, `k` |
 | `scroll_down` | Scroll down a line | `↓` | `↓`, `j` |
 | `page_up` | Scroll up a page | `PgUp` | `PgUp`, `Ctrl+U` |
@@ -339,6 +343,13 @@ The `vim` preset is the `default` preset plus `j`, `k`, `g`, `G`, `Ctrl+D` and `
 **Help page.** `?` (the `help` action) opens a page that lists every action by section with the keys in use, so remapped keys show up as you set them, followed by the keys that always work. It opens over the alerts list too, and goes back to it when it closes. The page closes with the keys of the `help` and `quit` actions and with `Esc`, and quitting does not happen while it is open. No other action runs while it is open (the view cannot change behind it, and the search does not open).
 
 **Help bar.** The bar at the bottom and the title of the alerts list show the first key of each action, so they follow your bindings. With the default keys the bar is the original one with one more entry, `? Help`, between `↑↓ Scroll` and `q Quit`.
+
+### Container, Resource, and Image Management
+
+- **Container Control (`Ctrl+K`)**: Lists running and stopped containers across local and configured remote hosts. Press `s` to start, `x` to stop, `r` to restart, `e` to execute a command (`SplitCommand` without a host shell), `i` to attach an interactive TTY shell (`tview.Application.Suspend` + `golang.org/x/term`), or `u` to adjust CPU/memory limits (`CPUs`, `Memory (MB)`, `Memory Swap (MB)`, `CPU Shares`).
+- **Networks & Volumes (`Ctrl+V`)**: Switch between **Networks** and **Volumes** with `Tab`, `1`, or `2`, and inspect subnets, gateways, attached container endpoints, mountpoints, labels, and usage details.
+- **Images & Layers (`Ctrl+G`)**: View images across hosts, inspect layer history with proportional size bars (`l` or `Enter`), pull images (`p`), build images from a local context directory with `.dockerignore` support (`b`), or remove/force-remove images (`d`/`D`).
+- **Safety & Configuration (`management`)**: Configure `management.read_only`, `management.confirm_actions` (default `true`), `management.default_shell` (default `"/bin/sh"`), `management.exec_timeout` (default `30s`), and `management.stop_timeout` (default `10s`) in `~/.gowatch/config.yaml` or `--config`. Working-directory `./gowatch.yaml` files may only set `read_only: true`. All management actions are recorded in the audit trail.
 
 ### Searching and exporting logs
 

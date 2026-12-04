@@ -21,6 +21,9 @@ const (
 	defaultReportingAddress   = "127.0.0.1:9090"
 	defaultMaxConcurrency     = 16
 	defaultMaxRefreshInterval = 10 * time.Second
+	defaultManagementShell    = "/bin/sh"
+	defaultExecTimeout        = 30 * time.Second
+	defaultStopTimeout        = 10 * time.Second
 )
 
 // DefaultThemeName is the theme used when theme.name is empty. The UI package
@@ -35,15 +38,31 @@ type Config struct {
 	Theme           ThemeConfig       `yaml:"theme"`
 	Tracing         TracingConfig     `yaml:"tracing"`
 	Layout          LayoutConfig      `yaml:"layout"`
-	Reporting       ReportingConfig   `yaml:"reporting"`
 	Hosts           []HostConfig      `yaml:"hosts"`
+	Reporting       ReportingConfig   `yaml:"reporting"`
 	Audit           AuditConfig       `yaml:"audit"`
 	Filters         FiltersConfig     `yaml:"filters"`
+	Management      ManagementConfig  `yaml:"management"`
 	Alerts          AlertsConfig      `yaml:"alerts"`
 	Performance     PerformanceConfig `yaml:"performance"`
 	History         HistoryConfig     `yaml:"history"`
 	Logs            LogsConfig        `yaml:"logs"`
 	RefreshInterval time.Duration     `yaml:"refresh_interval"`
+}
+
+// ManagementConfig controls container, resource, and image management actions.
+type ManagementConfig struct {
+	ConfirmActions *bool         `yaml:"confirm_actions"`
+	DefaultShell   string        `yaml:"default_shell"`
+	ExecTimeout    time.Duration `yaml:"exec_timeout"`
+	StopTimeout    time.Duration `yaml:"stop_timeout"`
+	ReadOnly       bool          `yaml:"read_only"`
+}
+
+// ConfirmActionsEnabled reports whether destructive management actions require
+// confirmation. When unset, confirmations are enabled by default.
+func (m ManagementConfig) ConfirmActionsEnabled() bool {
+	return m.ConfirmActions == nil || *m.ConfirmActions
 }
 
 // HostConfig defines a Docker daemon endpoint for multi-host monitoring.
@@ -187,6 +206,12 @@ func Default() Config {
 			API: ReportingAPIConfig{
 				Address: defaultReportingAddress,
 			},
+		},
+		Management: ManagementConfig{
+			DefaultShell: defaultManagementShell,
+			ExecTimeout:  defaultExecTimeout,
+			StopTimeout:  defaultStopTimeout,
+			ReadOnly:     false,
 		},
 	}
 }
