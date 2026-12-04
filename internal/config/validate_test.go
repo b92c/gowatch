@@ -238,3 +238,26 @@ func TestAWSEnabledOverride(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateManagementConfig(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{name: "relative shell", yaml: "management:\n  default_shell: sh\n", want: "management.default_shell"},
+		{name: "shell with space", yaml: "management:\n  default_shell: \"/bin/sh -i\"\n", want: "management.default_shell"},
+		{name: "exec timeout too short", yaml: "management:\n  exec_timeout: 500ms\n", want: "management.exec_timeout"},
+		{name: "exec timeout too long", yaml: "management:\n  exec_timeout: 11m\n", want: "management.exec_timeout"},
+		{name: "stop timeout too short", yaml: "management:\n  stop_timeout: 100ms\n", want: "management.stop_timeout"},
+		{name: "stop timeout too long", yaml: "management:\n  stop_timeout: 6m\n", want: "management.stop_timeout"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := loadYAML(t, tt.yaml)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Load() error = %v, want substring %q", err, tt.want)
+			}
+		})
+	}
+}

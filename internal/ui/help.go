@@ -124,9 +124,18 @@ func (d *Dashboard) openHelp() {
 func (d *Dashboard) closeHelp() {
 	d.showingHelp = false
 	d.pages.HidePage(helpPage)
-	if d.showingAlertsModal {
+	switch {
+	case d.showingAlertsModal:
 		d.app.SetFocus(d.alertsModal)
-		return
+	case d.showingTracesModal:
+		d.app.SetFocus(d.tracesModal)
+	case d.showingContainersModal:
+		d.app.SetFocus(d.containersModal)
+	case d.showingResourcesModal && d.resourcesTable != nil:
+		d.app.SetFocus(d.resourcesTable)
+	case d.showingImagesModal && d.imagesTable != nil:
+		d.app.SetFocus(d.imagesTable)
+	default:
+		d.app.SetFocus(d.mainPanel())
 	}
-	d.app.SetFocus(d.mainPanel())
 }

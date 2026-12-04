@@ -19,7 +19,7 @@ const helpTitleOnScreen = "Keyboard Shortcuts"
 func liveWithKeys(t *testing.T, cfg config.KeybindingsConfig) *liveDashboard {
 	t.Helper()
 	km := mustKeymap(t, cfg)
-	return startLive(t, Options{Keymap: &km}, 150, 40)
+	return startLive(t, Options{Keymap: &km}, 150, 55)
 }
 
 func TestLiveHelpPageOpensAndClosesWithTheKeyboard(t *testing.T) {

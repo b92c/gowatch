@@ -238,3 +238,32 @@ func TestParseSSHArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestMultiHostManagerClientForAndHostNames(t *testing.T) {
+	var nilMgr *MultiHostManager
+	if _, ok := nilMgr.ClientFor("prod"); ok {
+		t.Error("nilMgr.ClientFor() = true, want false")
+	}
+	if names := nilMgr.HostNames(); names != nil {
+		t.Errorf("nilMgr.HostNames() = %v, want nil", names)
+	}
+
+	mgr, err := NewMultiHostManager([]HostEndpoint{
+		{Name: "alpha", Address: "http://127.0.0.1:2375"},
+		{Name: "beta", Address: "tcp://127.0.0.1:2376"},
+	}, 2)
+	if err != nil {
+		t.Fatalf("NewMultiHostManager() error = %v", err)
+	}
+	defer mgr.Close()
+
+	if got, want := mgr.HostNames(), []string{"alpha", "beta"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("HostNames() = %v, want %v", got, want)
+	}
+	if c, ok := mgr.ClientFor("alpha"); !ok || c == nil {
+		t.Errorf("ClientFor(alpha) = (%v, %v), want non-nil, true", c, ok)
+	}
+	if c, ok := mgr.ClientFor("missing"); ok || c != nil {
+		t.Errorf("ClientFor(missing) = (%v, %v), want nil, false", c, ok)
+	}
+}

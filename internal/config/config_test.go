@@ -199,3 +199,30 @@ keybindings:
 		t.Errorf("Keybindings = %+v", cfg.Keybindings)
 	}
 }
+
+func TestManagementConfigDefaultsAndConfirmActions(t *testing.T) {
+	def := Default()
+	if def.Management.ReadOnly {
+		t.Error("Management.ReadOnly default = true, want false")
+	}
+	if !def.Management.ConfirmActionsEnabled() {
+		t.Error("Management.ConfirmActionsEnabled() default = false, want true")
+	}
+	if def.Management.DefaultShell != "/bin/sh" {
+		t.Errorf("Management.DefaultShell = %q, want /bin/sh", def.Management.DefaultShell)
+	}
+
+	cfg, err := loadYAML(t, "management:\n  read_only: true\n  confirm_actions: false\n  default_shell: /bin/bash\n")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.Management.ReadOnly {
+		t.Error("ReadOnly = false, want true")
+	}
+	if cfg.Management.ConfirmActionsEnabled() {
+		t.Error("ConfirmActionsEnabled() = true, want false")
+	}
+	if cfg.Management.DefaultShell != "/bin/bash" {
+		t.Errorf("DefaultShell = %q, want /bin/bash", cfg.Management.DefaultShell)
+	}
+}

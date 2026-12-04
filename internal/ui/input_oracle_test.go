@@ -299,7 +299,7 @@ func isAddedActionKeyEvent(name string) bool {
 		"'i'", "'I'", "Alt+'i'", "Alt+'I'",
 		"'y'", "'Y'", "Alt+'y'", "Alt+'Y'",
 		"'t'", "'T'", "Alt+'t'", "Alt+'T'",
-		"Ctrl+R":
+		"Ctrl+R", "Ctrl+K", "Ctrl+V", "Ctrl+G":
 		return true
 	}
 	return false
@@ -373,7 +373,7 @@ func TestDefaultKeymapMatchesTheOriginalHandleInput(t *testing.T) {
 			t.Errorf("the original consumed %s, which the test does not list as a bound key", name)
 		}
 	}
-	if compared < 2500 || consumedByLegacy == 0 {
+	if compared < 2400 || consumedByLegacy == 0 {
 		t.Errorf("compared %d events, %d consumed by the original: the sweep is too small", compared, consumedByLegacy)
 	}
 	t.Logf("compared %d (layout, state, view, key) combinations; the original consumed the key in %d of them", compared, consumedByLegacy)
