@@ -36,8 +36,7 @@ Status checked against the code in October 2026. Legend:
 
 **By phase** (the gaps are listed under each phase and item below)
 
-- Phases 1–6 ✅: done (Phase 6 includes P6.1 parallel/adaptive polling & memory optimization, P6.2 multi-host & SSH tunneling, P6.3 audit trail & self-metrics, P6.4 JSON/YAML snapshots, HTML reports, REST API & Prometheus `/metrics` endpoint).
-- Phase 7 ⚪: not started.
+- Phases 1–7 ✅: done (Phase 6 includes P6.1 parallel/adaptive polling & memory optimization, P6.2 multi-host & SSH tunneling, P6.3 audit trail & self-metrics, P6.4 JSON/YAML snapshots, HTML reports, REST API & Prometheus `/metrics` endpoint; Phase 7 includes P7.1 container lifecycle/exec/shell, P7.2 CPU/memory limits and networks/volumes inspection, P7.3 image pull/build/remove and layer tracking).
 
 ---
 
@@ -217,22 +216,22 @@ All items in Phase 6 (P6.1–P6.4) are complete.
 
 ---
 
-## Phase 7: Container Management (Q4 2027+) ⚪
+## Phase 7: Container Management (Q4 2027+) ✅
 
-Not started: GoWatch only reads from Docker (container list, stats, logs and host info), and nothing in the code implements these items.
+All items in Phase 7 (P7.1–P7.3) are complete.
 
-**P7.1 - Container Control**
-- Start/stop/restart from UI
-- Execute commands
-- Interactive shell
+**P7.1 - Container Control** ✅
+- Start/stop/restart from UI (`containers_modal` via `Ctrl+K`, `internal/docker/management.go`, `internal/ui/manage_containers.go`)
+- Execute commands (`ExecCommand` with `stdcopy.StdCopy` demultiplexing, 1 MiB stream cap, timeout, and `SplitCommand` tokenization)
+- Interactive shell (`OpenInteractiveShell` in `internal/docker/shell.go`, `shell_unix.go`, `shell_other.go` with `tview.Application.Suspend`, `golang.org/x/term` raw mode, `SIGWINCH` resize, and `/bin/sh` fallback)
 
-**P7.2 - Resource Management**
-- CPU/memory limits adjustment
-- Network/volume viewing
+**P7.2 - Resource Management** ✅
+- CPU/memory limits adjustment (`InspectContainerResources` / `UpdateContainerResources` in `internal/docker/resources.go` and limits form `u` in `containers_modal`)
+- Network/volume viewing (`ListNetworks`/`InspectNetwork`/`ListVolumes`/`InspectVolume` and `resources_modal` via `Ctrl+V` in `internal/ui/manage_resources.go`)
 
-**P7.3 - Image Management**
-- Build/pull/remove images
-- Layer tracking
+**P7.3 - Image Management** ✅
+- Build/pull/remove images (`PullImage`, `BuildImage` with streaming tar + `.dockerignore` + `os.OpenRoot`, and `RemoveImage` in `internal/docker/images.go`; `images_modal` via `Ctrl+G` in `internal/ui/manage_images.go`)
+- Layer tracking (`ImageLayers` via `ImageHistory` rendered with proportional ASCII size bars)
 
 ---
 

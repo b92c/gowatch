@@ -49,6 +49,9 @@ func (c *Config) untrustedSettings(path string) error {
 	if addr := c.Reporting.API.Address; addr != "" && !isLoopbackAddress(addr) {
 		errs = append(errs, fmt.Errorf("%s: reporting.api.address %q is not honored from the working-directory gowatch.yaml unless it is 127.0.0.1, [::1] or localhost; %s", path, addr, advice))
 	}
+	if c.Management.DefaultShell != "" || c.Management.ConfirmActions != nil || c.Management.ExecTimeout != 0 || c.Management.StopTimeout != 0 {
+		errs = append(errs, fmt.Errorf("%s: management settings (other than read_only: true) are not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
 	return errors.Join(errs...)
 }
 

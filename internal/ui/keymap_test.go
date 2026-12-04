@@ -223,6 +223,9 @@ func TestDefaultPresetIsTheOriginalKeymap(t *testing.T) {
 		"?": ActionHelp,
 		"e": ActionExportLogs, "E": ActionExportLogs,
 		"ctrl+r": ActionExportReport,
+		"ctrl+k": ActionManageContainers,
+		"ctrl+v": ActionToggleResources,
+		"ctrl+g": ActionToggleImages,
 		"i":      ActionToggleStatsSummary, "I": ActionToggleStatsSummary,
 		"t": ActionToggleTraces, "T": ActionToggleTraces,
 		"o": ActionCycleStatus, "O": ActionCycleStatus,
@@ -403,7 +406,9 @@ func TestPresetsDoNotUseReservedOrAliasedKeys(t *testing.T) {
 func TestActionMetadata(t *testing.T) {
 	want := []string{
 		"help", "quit", "docker_view", "aws_view", "toggle_stats_summary", "toggle_traces", "search", "cycle_log_level", "cycle_status", "export_logs", "export_report", "clear_filter",
-		"toggle_alerts", "acknowledge_alert", "clear_resolved_alerts", "scroll_up", "scroll_down", "page_up", "page_down",
+		"toggle_alerts", "acknowledge_alert", "clear_resolved_alerts",
+		"manage_containers", "toggle_resources", "toggle_images",
+		"scroll_up", "scroll_down", "page_up", "page_down",
 		"scroll_top", "scroll_bottom",
 	}
 	if got := ActionNames(); !reflect.DeepEqual(got, want) {

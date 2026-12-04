@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/b92c/gowatch/pkg/metrics"
 )
@@ -22,6 +23,10 @@ const (
 	maxLayoutHeight    = 100
 	minMaxConcurrency  = 1
 	maxMaxConcurrency  = 128
+	minExecTimeout     = time.Second
+	maxExecTimeout     = 10 * time.Minute
+	minStopTimeout     = time.Second
+	maxStopTimeout     = 5 * time.Minute
 )
 
 // Accepted spellings of aws.enabled.
@@ -54,9 +59,34 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.Tracing.validate()...)
 	errs = append(errs, c.Layout.validate()...)
 	errs = append(errs, c.Performance.validate(c.RefreshInterval)...)
+	errs = append(errs, c.Management.validate()...)
 	errs = append(errs, validateHosts(c.Hosts)...)
 
 	return errors.Join(errs...)
+}
+
+func (m ManagementConfig) validate() []error {
+	var errs []error
+	if m.ExecTimeout < minExecTimeout || m.ExecTimeout > maxExecTimeout {
+		errs = append(errs, fmt.Errorf("management.exec_timeout must be between %s and %s, got %s", minExecTimeout, maxExecTimeout, m.ExecTimeout))
+	}
+	if m.StopTimeout < minStopTimeout || m.StopTimeout > maxStopTimeout {
+		errs = append(errs, fmt.Errorf("management.stop_timeout must be between %s and %s, got %s", minStopTimeout, maxStopTimeout, m.StopTimeout))
+	}
+	shell := strings.TrimSpace(m.DefaultShell)
+	if shell == "" || !strings.HasPrefix(shell, "/") || hasWhitespaceOrControl(shell) {
+		errs = append(errs, fmt.Errorf("management.default_shell must be an absolute path without whitespace or control characters, got %q", m.DefaultShell))
+	}
+	return errs
+}
+
+func hasWhitespaceOrControl(s string) bool {
+	for _, r := range s {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateHosts(hosts []HostConfig) []error {

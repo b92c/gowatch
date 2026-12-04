@@ -144,5 +144,9 @@ Plano estruturado em 4 etapas incrementais (registrado também em `.context/docs
 
 ---
 
-**Encerrado em**: 2026-11-26  
-**Retomar por**: Fase 7 (Gerenciamento de Containers — P7.1 a P7.3), com Fases 1 a 6 concluídas e verificadas.
+**Encerrado em**: 2026-12-03  
+**Fase 7 (Gerenciamento de Containers — P7.1 a P7.3) concluída**:
+- **Configuração (`internal/config/`):** adicionada seção `management` (`read_only: false`, `confirm_actions: true`, `default_shell: "/bin/sh"`, `exec_timeout: 30s`, `stop_timeout: 10s`). `./gowatch.yaml` aceita apenas `read_only: true` e rejeita overrides de shell/confirmação/timeouts em `untrusted.go`.
+- **Roteamento Multi-Host & Backend (`internal/docker/`):** `MultiHostManager.ClientFor` e `HostNames` em `multihost.go`; `Manager` + `ManagementClient` em `management.go` (start/stop/restart, `SplitCommand`, `ExecCommand` com `stdcopy.StdCopy` e cap de 1 MiB); `shell.go` + `shell_unix.go`/`shell_other.go` (`golang.org/x/term` raw mode, `SIGWINCH`, fallback `/bin/sh`); `resources.go` (limites CPU/memória/swap/shares, networks e volumes); `images.go` (list, layers via `ImageHistory`, pull, build com tar streaming + `.dockerignore` + `os.OpenRoot`, remove/force).
+- **UI (`internal/ui/`):** 3 novas ações globais (`manage_containers` em `Ctrl+K`, `toggle_resources` em `Ctrl+V`, `toggle_images` em `Ctrl+G`), preservando `legacy_look_test.go` e `input_oracle_test.go`; modais em `management_base.go`, `manage_containers.go`, `manage_resources.go`, `manage_images.go` com isolamento de entrada durante diálogos/formulários e integração em `cmd/gowatch/main.go`.
+- **Verificação:** `make field-fix && make check` passou com 0 erros (`fmt-check`, `vet`, `mod-check`, `field-check`, `go-sec`, `go test -race`, cobertura total 83.6%).

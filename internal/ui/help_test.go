@@ -12,7 +12,7 @@ import (
 func helpScreen(t *testing.T, cfg config.KeybindingsConfig) screenshot {
 	t.Helper()
 	d := newKeyedTestDashboard(t, cfg)
-	return drawPrimitive(t, d.helpTable, 110, 45)
+	return drawPrimitive(t, d.helpTable, 110, 55)
 }
 
 func newKeyedTestDashboard(t *testing.T, cfg config.KeybindingsConfig) *Dashboard {
@@ -172,7 +172,7 @@ func TestHelpPageUsesTheThemeColors(t *testing.T) {
 	theme.Border = tcell.ColorPurple
 	theme.Title = tcell.ColorOrange
 	d := newTestDashboard(t, Options{Theme: &theme})
-	shot := drawPrimitive(t, d.helpTable, 110, 45)
+	shot := drawPrimitive(t, d.helpTable, 110, 55)
 
 	if fg, _ := shot.colorsOf(t, "General"); fg != theme.Accent {
 		t.Errorf("section heading color = %v, want the accent %v", fg, theme.Accent)
@@ -277,7 +277,7 @@ func TestHelpPageFitsEightyColumns(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			km := mustKeymap(t, cfg)
 			d := newTestDashboard(t, Options{Keymap: &km})
-			shot := drawPrimitive(t, d.helpTable, 80, 45)
+			shot := drawPrimitive(t, d.helpTable, 80, 55)
 
 			var texts []string
 			for _, action := range Actions() {

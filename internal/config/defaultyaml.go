@@ -187,6 +187,9 @@ layout:
 #   toggle_alerts          w, W      show or hide the alerts list
 #   acknowledge_alert      y, Y      acknowledge the selected alert
 #   clear_resolved_alerts  c, C      clear the resolved alerts
+#   manage_containers      ctrl+k    open container control, exec, shell and limits
+#   toggle_resources       ctrl+v    view Docker networks and volumes
+#   toggle_images          ctrl+g    manage Docker images and layers
 #   scroll_up              up        scroll up a line
 #   scroll_down            down      scroll down a line
 #   page_up                pgup      scroll up a page
@@ -218,6 +221,14 @@ keybindings:
 #   api:
 #     enabled: false
 #     address: "127.0.0.1:9090"
+
+# Container, resource, and image management (overrides allowed in ~/.gowatch/config.yaml or --config).
+# management:
+#   read_only: false
+#   confirm_actions: true
+#   default_shell: "/bin/sh"
+#   exec_timeout: 30s
+#   stop_timeout: 10s
 `)
 
 	return []byte(b.String())

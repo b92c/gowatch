@@ -17,8 +17,20 @@ func (d *Dashboard) handleInput(event *tcell.EventKey) *tcell.EventKey {
 	if d.searchField.HasFocus() || d.app.GetFocus() == d.searchField {
 		return event
 	}
+	if d.showingDialog {
+		return event
+	}
 	if d.showingHelp {
 		return d.handleHelpInput(event)
+	}
+	if d.showingContainersModal {
+		return d.handleContainersModalInput(event)
+	}
+	if d.showingResourcesModal {
+		return d.handleResourcesModalInput(event)
+	}
+	if d.showingImagesModal {
+		return d.handleImagesModalInput(event)
 	}
 	// The scroll keys belong to the panel with focus, whatever the keymap says.
 	if _, native := scrollKeys[event.Key()]; native {
@@ -96,6 +108,12 @@ func (d *Dashboard) runAction(action Action) {
 	case ActionClearResolvedAlerts:
 		docker.GetGlobalAlertEngine().ClearResolvedAlerts()
 		audit.Global().RecordAction("clear_resolved_alerts", "")
+	case ActionManageContainers:
+		d.toggleContainersModal()
+	case ActionToggleResources:
+		d.toggleResourcesModal()
+	case ActionToggleImages:
+		d.toggleImagesModal()
 	case ActionClearFilter:
 		d.clearFilters()
 	case ActionHelp:
@@ -179,6 +197,12 @@ func (d *Dashboard) clearFilters() {
 	}
 	if d.showingTracesModal {
 		d.showingTracesModal = false
+		d.pages.SwitchToPage("dashboard")
+		d.app.SetFocus(d.mainPanel())
+		return
+	}
+	if d.showingContainersModal || d.showingResourcesModal || d.showingImagesModal {
+		d.closeAllManagementModals()
 		d.pages.SwitchToPage("dashboard")
 		d.app.SetFocus(d.mainPanel())
 		return
