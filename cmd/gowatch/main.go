@@ -210,10 +210,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		filterPersistPath = filepath.Join(homeDir, ".gowatch", "filter_state.json")
 	}
 
+	mgr := docker.NewManager(apiClient, docker.ManagerOptions{
+		DefaultShell:   cfg.Management.DefaultShell,
+		ExecTimeout:    cfg.Management.ExecTimeout,
+		StopTimeout:    cfg.Management.StopTimeout,
+		ReadOnly:       cfg.Management.ReadOnly,
+		ConfirmActions: cfg.Management.ConfirmActionsEnabled(),
+	})
+
 	dashboard := ui.NewDashboardWithOptions(ui.Options{
 		Theme:             &theme,
 		Keymap:            &keymap,
 		Layout:            cfg.Layout,
+		Manager:           mgr,
 		ShowStatsSummary:  cfg.History.ShowSummary,
 		FilterPersistPath: filterPersistPath,
 	})

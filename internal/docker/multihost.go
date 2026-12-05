@@ -96,6 +96,31 @@ func (m *MultiHostManager) Close() error {
 	return errors.Join(errs...)
 }
 
+// ClientFor returns the Docker API client for the named host, if configured.
+func (m *MultiHostManager) ClientFor(hostName string) (*client.Client, bool) {
+	if m == nil {
+		return nil, false
+	}
+	for _, h := range m.hosts {
+		if h.name == hostName {
+			return h.client, true
+		}
+	}
+	return nil, false
+}
+
+// HostNames returns the names of all configured remote hosts in order.
+func (m *MultiHostManager) HostNames() []string {
+	if m == nil {
+		return nil
+	}
+	names := make([]string, len(m.hosts))
+	for i, h := range m.hosts {
+		names[i] = h.name
+	}
+	return names
+}
+
 // CollectFromHosts polls all configured hosts concurrently and returns the
 // combined containers, alert evaluation inputs, and aggregated host info.
 // Each container's Service is prefixed with "<host>/" and its Labels map

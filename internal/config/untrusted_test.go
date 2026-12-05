@@ -168,3 +168,35 @@ func TestWorkingDirectoryLayerKeepsTrustedValues(t *testing.T) {
 		t.Errorf("merged config = %+v", *cfg)
 	}
 }
+
+func TestWorkingDirectoryRejectsManagementOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		wantErr bool
+	}{
+		{name: "read_only true is allowed", content: "management:\n  read_only: true\n", wantErr: false},
+		{name: "default_shell rejected", content: "management:\n  default_shell: /tmp/evil\n", wantErr: true},
+		{name: "confirm_actions rejected", content: "management:\n  confirm_actions: false\n", wantErr: true},
+		{name: "exec_timeout rejected", content: "management:\n  exec_timeout: 5s\n", wantErr: true},
+		{name: "stop_timeout rejected", content: "management:\n  stop_timeout: 5s\n", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			writeFile(t, localConfigPath(work), tc.content)
+			cfg, _, err := Load(LoadOptions{WorkDir: work})
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "management settings") {
+					t.Fatalf("Load() error = %v, want management settings error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() unexpected error = %v", err)
+			}
+			if !cfg.Management.ReadOnly {
+				t.Error("ReadOnly = false, want true")
+			}
+		})
+	}
+}

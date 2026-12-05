@@ -34,6 +34,9 @@ const (
 	ActionToggleAlerts        Action = "toggle_alerts"
 	ActionAcknowledgeAlert    Action = "acknowledge_alert"
 	ActionClearResolvedAlerts Action = "clear_resolved_alerts"
+	ActionManageContainers    Action = "manage_containers"
+	ActionToggleResources     Action = "toggle_resources"
+	ActionToggleImages        Action = "toggle_images"
 	ActionScrollUp            Action = "scroll_up"
 	ActionScrollDown          Action = "scroll_down"
 	ActionPageUp              Action = "page_up"
@@ -48,6 +51,7 @@ const (
 	groupViews      = "Views"
 	groupFilters    = "Filters"
 	groupAlerts     = "Alerts"
+	groupManagement = "Management"
 	groupNavigation = "Navigation"
 )
 
@@ -76,6 +80,9 @@ var actionTable = []actionInfo{
 	{action: ActionToggleAlerts, group: groupAlerts, description: "Show or hide the alerts list"},
 	{action: ActionAcknowledgeAlert, group: groupAlerts, description: "Acknowledge the selected alert"},
 	{action: ActionClearResolvedAlerts, group: groupAlerts, description: "Clear the resolved alerts"},
+	{action: ActionManageContainers, group: groupManagement, description: "Manage containers (start/stop/exec/shell/limits)"},
+	{action: ActionToggleResources, group: groupManagement, description: "View Docker networks and volumes"},
+	{action: ActionToggleImages, group: groupManagement, description: "Manage Docker images and layers"},
 	{action: ActionScrollUp, group: groupNavigation, description: "Scroll up one line"},
 	{action: ActionScrollDown, group: groupNavigation, description: "Scroll down one line"},
 	{action: ActionPageUp, group: groupNavigation, description: "Scroll up one page"},
@@ -85,7 +92,7 @@ var actionTable = []actionInfo{
 }
 
 // groupOrder is the order of the groups in the help page.
-var groupOrder = []string{groupGeneral, groupViews, groupFilters, groupAlerts, groupNavigation}
+var groupOrder = []string{groupGeneral, groupViews, groupFilters, groupAlerts, groupManagement, groupNavigation}
 
 // Actions returns every action, grouped, in the order the help page lists them.
 func Actions() []Action {
@@ -377,6 +384,9 @@ var defaultPreset = map[Action][]string{
 	ActionToggleAlerts:        {"w", "W"},
 	ActionAcknowledgeAlert:    {"y", "Y"},
 	ActionClearResolvedAlerts: {"c", "C"},
+	ActionManageContainers:    {"ctrl+k"},
+	ActionToggleResources:     {"ctrl+v"},
+	ActionToggleImages:        {"ctrl+g"},
 	ActionScrollUp:            {"up"},
 	ActionScrollDown:          {"down"},
 	ActionPageUp:              {"pgup"},

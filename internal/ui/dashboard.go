@@ -17,42 +17,60 @@ import (
 )
 
 type Dashboard struct {
-	daemonError        error
-	keymap             Keymap
-	queueUpdate        func(func())
-	app                *tview.Application
-	pages              *tview.Pages
-	daemonErrView      *tview.TextView
-	servicesTable      *tview.Table
-	alertsModal        *tview.Table
-	tracesModal        *tview.TextView
-	grid               *tview.Grid
-	searchField        *tview.InputField
-	logsView           *tview.TextView
-	resourcesView      *tview.TextView
-	messageTimer       *time.Timer
-	helpBar            *tview.TextView
-	errorHelpBar       *tview.TextView
-	helpTable          *tview.Table
-	filterPersistPath  string
-	serviceOrder       []string
-	alertRowIDs        []string
-	shown              shownSnapshot
-	filterState        filter.FilterState
-	theme              Theme
-	messageSeq         uint64
-	messageDelay       time.Duration
-	messageMu          sync.Mutex
-	shownMu            sync.Mutex
-	stopped            atomic.Bool
-	visible            panelVisibility
-	userScrolling      bool
-	firstRender        bool
-	awsViewMode        bool
-	showingAlertsModal bool
-	showingTracesModal bool
-	showingHelp        bool
-	showStatsSummary   bool
+	daemonError            error
+	keymap                 Keymap
+	manager                ContainerManager
+	queueUpdate            func(func())
+	app                    *tview.Application
+	pages                  *tview.Pages
+	daemonErrView          *tview.TextView
+	servicesTable          *tview.Table
+	alertsModal            *tview.Table
+	tracesModal            *tview.TextView
+	containersModal        *tview.Table
+	resourcesModal         *tview.Flex
+	resourcesTable         *tview.Table
+	resourcesDetail        *tview.TextView
+	imagesModal            *tview.Flex
+	imagesTable            *tview.Table
+	imagesLayers           *tview.TextView
+	dialogContainer        *tview.Flex
+	grid                   *tview.Grid
+	searchField            *tview.InputField
+	logsView               *tview.TextView
+	resourcesView          *tview.TextView
+	messageTimer           *time.Timer
+	helpBar                *tview.TextView
+	errorHelpBar           *tview.TextView
+	helpTable              *tview.Table
+	filterPersistPath      string
+	serviceOrder           []string
+	alertRowIDs            []string
+	managedContainers      []docker.ManagedContainer
+	managedNetworks        []docker.NetworkInfo
+	managedVolumes         []docker.VolumeInfo
+	managedImages          []docker.ImageInfo
+	filterState            filter.FilterState
+	shown                  shownSnapshot
+	theme                  Theme
+	resourcesTab           int
+	messageSeq             uint64
+	messageDelay           time.Duration
+	messageMu              sync.Mutex
+	shownMu                sync.Mutex
+	stopped                atomic.Bool
+	visible                panelVisibility
+	userScrolling          bool
+	firstRender            bool
+	awsViewMode            bool
+	showingAlertsModal     bool
+	showingTracesModal     bool
+	showingContainersModal bool
+	showingResourcesModal  bool
+	showingImagesModal     bool
+	showingDialog          bool
+	showingHelp            bool
+	showStatsSummary       bool
 }
 
 // Options customizes a Dashboard. The zero value gives the built-in look and
@@ -64,6 +82,8 @@ type Options struct {
 	// Keymap says which key runs which action, as built by BuildKeymap; nil
 	// means the default keymap.
 	Keymap *Keymap
+	// Manager provides Phase 7 container, resource, and image management.
+	Manager ContainerManager
 	// FilterPersistPath, when non-empty, stores and restores active filters.
 	FilterPersistPath string
 	// Layout says which panels are shown and their relative heights. It is
@@ -171,11 +191,20 @@ func NewDashboardWithOptions(opts Options) *Dashboard {
 
 	helpTable := newHelpTable(theme, keymap)
 
+	containersModal := newContainersModal(theme)
+	resourcesModal, resourcesTable, resourcesDetail := newResourcesModal(theme)
+	imagesModal, imagesTable, imagesLayers := newImagesModal(theme)
+	dialogContainer := tview.NewFlex().SetDirection(tview.FlexRow)
+
 	// The help page is added last, so it is drawn on top of the others.
 	pages := tview.NewPages().
 		AddPage("dashboard", grid, true, true).
 		AddPage("alerts_modal", alertsModal, true, false).
 		AddPage("traces_modal", tracesModal, true, false).
+		AddPage(containersModalPage, containersModal, true, false).
+		AddPage(resourcesModalPage, resourcesModal, true, false).
+		AddPage(imagesModalPage, imagesModal, true, false).
+		AddPage(managementDialog, dialogContainer, true, false).
 		AddPage("error", errorGrid, true, false).
 		AddPage(helpPage, helpTable, true, false)
 
@@ -186,12 +215,21 @@ func NewDashboardWithOptions(opts Options) *Dashboard {
 		app:               app,
 		theme:             theme,
 		keymap:            keymap,
+		manager:           opts.Manager,
 		visible:           visibilityOf(opts.Layout),
 		showStatsSummary:  opts.ShowStatsSummary,
 		filterPersistPath: opts.FilterPersistPath,
 		servicesTable:     servicesTable,
 		alertsModal:       alertsModal,
 		tracesModal:       tracesModal,
+		containersModal:   containersModal,
+		resourcesModal:    resourcesModal,
+		resourcesTable:    resourcesTable,
+		resourcesDetail:   resourcesDetail,
+		imagesModal:       imagesModal,
+		imagesTable:       imagesTable,
+		imagesLayers:      imagesLayers,
+		dialogContainer:   dialogContainer,
 		helpTable:         helpTable,
 		logsView:          logsView,
 		resourcesView:     resourcesView,
@@ -218,6 +256,9 @@ func NewDashboardWithOptions(opts Options) *Dashboard {
 		}
 		return action, event
 	})
+
+	dash.wireResourcesModalEvents()
+	dash.wireImagesModalEvents()
 
 	return dash
 }
@@ -702,6 +743,7 @@ func (d *Dashboard) ShowDaemonError(err error) {
 		d.pages.SwitchToPage("error") // hides the help page too
 		d.showingHelp = false
 		d.showingTracesModal = false
+		d.closeAllManagementModals()
 	})
 }
 
@@ -714,5 +756,6 @@ func (d *Dashboard) ClearDaemonError() {
 		d.pages.SwitchToPage("dashboard") // hides the help page too
 		d.showingHelp = false
 		d.showingTracesModal = false
+		d.closeAllManagementModals()
 	})
 }
