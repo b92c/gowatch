@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -245,6 +246,28 @@ func TestFilterContainersEmptySearchIsUnchanged(t *testing.T) {
 	fs.SetSearch("   ")
 	if fs.Active {
 		t.Error("a blank search must not activate the filter")
+	}
+}
+
+func TestPersistFilterStateRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "filter_state.json")
+	fs := NewFilterState()
+	fs.SetSearch("api")
+	if err := SaveFilterState(statePath, fs); err != nil {
+		t.Fatalf("SaveFilterState error: %v", err)
+	}
+	loaded, err := LoadFilterState(statePath)
+	if err != nil || loaded.SearchText != "api" {
+		t.Fatalf("LoadFilterState = (%+v, %v), want search=api", loaded, err)
+	}
+
+	linkPath := filepath.Join(dir, "link.json")
+	if err := os.Symlink(statePath, linkPath); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if _, err := LoadFilterState(linkPath); err == nil {
+		t.Fatal("expected LoadFilterState to reject symlink")
 	}
 }
 

@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"crypto/tls"
 	"net/http"
 	"time"
 
@@ -11,6 +12,7 @@ const (
 	defaultAdaptiveBaseInterval = 2 * time.Second
 	minHTTPPoolSize             = 32
 	httpIdleConnTimeout         = 90 * time.Second
+	httpResponseHeaderTimeout   = 15 * time.Second
 	idleTickScaleThreshold      = 5
 	largeIdleTickScaleThreshold = 3
 	largeContainerThreshold     = 50
@@ -94,12 +96,19 @@ func (p *AdaptivePoller) NextInterval(elapsed time.Duration, containers Containe
 // sized for concurrent Docker API requests.
 func NewPooledHTTPClient(maxConcurrency int) *http.Client {
 	poolSize := max(maxConcurrency*2, minHTTPPoolSize)
+	var tr *http.Transport
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr = def.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	tr.MaxIdleConns = poolSize
+	tr.MaxIdleConnsPerHost = poolSize
+	tr.MaxConnsPerHost = poolSize
+	tr.IdleConnTimeout = httpIdleConnTimeout
+	tr.ResponseHeaderTimeout = httpResponseHeaderTimeout
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	return &http.Client{
-		Transport: &http.Transport{
-			MaxIdleConns:        poolSize,
-			MaxIdleConnsPerHost: poolSize,
-			MaxConnsPerHost:     poolSize,
-			IdleConnTimeout:     httpIdleConnTimeout,
-		},
+		Transport: tr,
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/mail"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -15,19 +17,22 @@ import (
 
 // Accepted ranges for user supplied values.
 const (
-	minRefreshInterval = 500 * time.Millisecond
-	minTailLines       = 1
-	maxTailLines       = 5000
-	minHistoryPoints   = 10
-	maxHistoryPoints   = 3600
-	maxLayoutHeight    = 100
-	minMaxConcurrency  = 1
-	maxMaxConcurrency  = 128
-	minExecTimeout     = time.Second
-	maxExecTimeout     = 10 * time.Minute
-	minStopTimeout     = time.Second
-	maxStopTimeout     = 5 * time.Minute
+	minRefreshInterval    = 500 * time.Millisecond
+	minTailLines          = 1
+	maxTailLines          = 5000
+	minHistoryPoints      = 10
+	maxHistoryPoints      = 3600
+	maxLayoutHeight       = 100
+	minMaxConcurrency     = 1
+	maxMaxConcurrency     = 128
+	minExecTimeout        = time.Second
+	maxExecTimeout        = 10 * time.Minute
+	minStopTimeout        = time.Second
+	maxStopTimeout        = 5 * time.Minute
+	maxAlertPatternLength = 512
 )
+
+var awsRegionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
 
 // Accepted spellings of aws.enabled.
 const (
@@ -54,6 +59,14 @@ func (c *Config) Validate() error {
 	}
 	if !validAWSEnabled(c.AWS.Enabled) {
 		errs = append(errs, fmt.Errorf("aws.enabled must be auto, true or false, got %q", c.AWS.Enabled))
+	}
+	if reg := strings.TrimSpace(c.AWS.Region); reg != "" && !awsRegionPattern.MatchString(reg) {
+		errs = append(errs, fmt.Errorf("aws.region must match standard AWS region format (e.g. us-east-1), got %q", c.AWS.Region))
+	}
+	if ep := strings.TrimSpace(c.AWS.EndpointURL); ep != "" {
+		if err := validateHTTPURL("aws.endpoint_url", ep); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	errs = append(errs, c.Alerts.validate()...)
 	errs = append(errs, c.Tracing.validate()...)
@@ -134,6 +147,11 @@ func (t TracingConfig) validate() []error {
 	if t.Exporter.Enabled && strings.TrimSpace(t.Exporter.Endpoint) == "" {
 		errs = append(errs, errors.New("tracing.exporter.endpoint must be set when tracing.exporter.enabled is true"))
 	}
+	if ep := strings.TrimSpace(t.Exporter.Endpoint); ep != "" {
+		if err := validateHTTPURL("tracing.exporter.endpoint", ep); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errs
 }
 
@@ -185,7 +203,9 @@ func (a AlertsConfig) validate() []error {
 			errs = append(errs, fmt.Errorf("alerts.rules.%s.consecutive_hits must be at least 1, got %d", id, *o.ConsecutiveHits))
 		}
 		if o.Pattern != nil && *o.Pattern != "" {
-			if _, err := regexp.Compile(*o.Pattern); err != nil {
+			if len(*o.Pattern) > maxAlertPatternLength {
+				errs = append(errs, fmt.Errorf("alerts.rules.%s.pattern must be at most %d bytes, got %d", id, maxAlertPatternLength, len(*o.Pattern)))
+			} else if _, err := regexp.Compile(*o.Pattern); err != nil {
 				errs = append(errs, fmt.Errorf("alerts.rules.%s.pattern is not a valid regular expression: %w", id, err))
 			}
 		}
@@ -211,7 +231,43 @@ func (a AlertsConfig) validate() []error {
 			}
 		}
 	}
+	for _, u := range []struct {
+		field string
+		value string
+	}{
+		{"alerts.notifications.webhook_url", a.Notifications.WebhookURL},
+		{"alerts.notifications.slack_webhook_url", a.Notifications.SlackWebhookURL},
+		{"alerts.notifications.discord_webhook_url", a.Notifications.DiscordWebhookURL},
+		{"alerts.notifications.teams_webhook_url", a.Notifications.TeamsWebhookURL},
+		{"alerts.notifications.pagerduty_endpoint", a.Notifications.PagerDutyEndpoint},
+		{"alerts.notifications.sns_endpoint_url", a.Notifications.SNSEndpointURL},
+	} {
+		if trimmed := strings.TrimSpace(u.value); trimmed != "" {
+			if err := validateHTTPURL(u.field, trimmed); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	if from := strings.TrimSpace(a.Notifications.SMTP.From); from != "" {
+		if strings.ContainsAny(from, "\r\n") {
+			errs = append(errs, errors.New("alerts.notifications.smtp.from must not contain CR or LF"))
+		} else if _, err := mail.ParseAddress(from); err != nil {
+			errs = append(errs, fmt.Errorf("alerts.notifications.smtp.from is invalid: %w", err))
+		}
+	}
+	for i, rcpt := range a.Notifications.SMTP.To {
+		if strings.ContainsAny(rcpt, "\r\n") {
+			errs = append(errs, fmt.Errorf("alerts.notifications.smtp.to[%d] must not contain CR or LF", i))
+			continue
+		}
+		if _, err := mail.ParseAddress(strings.TrimSpace(rcpt)); err != nil {
+			errs = append(errs, fmt.Errorf("alerts.notifications.smtp.to[%d] is invalid: %w", i, err))
+		}
+	}
 	if a.Notifications.SMTP.Host != "" {
+		if strings.ContainsAny(a.Notifications.SMTP.Host, "\r\n") {
+			errs = append(errs, errors.New("alerts.notifications.smtp.host must not contain CR or LF"))
+		}
 		if a.Notifications.SMTP.Port < 1 || a.Notifications.SMTP.Port > 65535 {
 			errs = append(errs, fmt.Errorf("alerts.notifications.smtp.port must be between 1 and 65535, got %d", a.Notifications.SMTP.Port))
 		}
@@ -220,6 +276,14 @@ func (a AlertsConfig) validate() []error {
 		}
 	}
 	return errs
+}
+
+func validateHTTPURL(field, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s must be a valid http:// or https:// URL", field)
+	}
+	return nil
 }
 
 // MinLogLevel returns the configured minimum log level, or

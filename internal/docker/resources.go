@@ -137,14 +137,18 @@ func (m *Manager) UpdateContainerResources(ctx context.Context, host, containerI
 }
 
 func validateContainerLimits(limits ContainerLimits) error {
-	if math.IsNaN(limits.CPUs) || math.IsInf(limits.CPUs, 0) || limits.CPUs < 0 {
-		return fmt.Errorf("invalid CPUs %.2f: must be >= 0", limits.CPUs)
+	const (
+		maxMemoryMB = math.MaxInt64 / bytesPerMiB
+		maxCPUs     = float64(math.MaxInt64) / 1e9
+	)
+	if math.IsNaN(limits.CPUs) || math.IsInf(limits.CPUs, 0) || limits.CPUs < 0 || limits.CPUs > maxCPUs {
+		return fmt.Errorf("invalid CPUs %.2f: must be between 0 and %.0f", limits.CPUs, maxCPUs)
 	}
-	if limits.MemoryMB != 0 && limits.MemoryMB < 6 {
-		return fmt.Errorf("invalid memory limit %d MB: must be 0 or >= 6 MB", limits.MemoryMB)
+	if limits.MemoryMB < 0 || limits.MemoryMB > maxMemoryMB || (limits.MemoryMB != 0 && limits.MemoryMB < 6) {
+		return fmt.Errorf("invalid memory limit %d MB: must be 0 or between 6 and %d MB", limits.MemoryMB, maxMemoryMB)
 	}
-	if limits.MemorySwapMB < -1 {
-		return fmt.Errorf("invalid memory swap limit %d MB: must be >= -1", limits.MemorySwapMB)
+	if limits.MemorySwapMB < -1 || limits.MemorySwapMB > maxMemoryMB {
+		return fmt.Errorf("invalid memory swap limit %d MB: must be between -1 and %d MB", limits.MemorySwapMB, maxMemoryMB)
 	}
 	if limits.MemoryMB > 0 && limits.MemorySwapMB > 0 && limits.MemorySwapMB < limits.MemoryMB {
 		return fmt.Errorf("invalid memory swap limit %d MB: must be >= memory limit %d MB", limits.MemorySwapMB, limits.MemoryMB)

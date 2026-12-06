@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"runtime"
 	"slices"
@@ -39,6 +40,7 @@ const (
 	defaultLogTailLines   = 50
 	defaultMaxConcurrency = 16
 	hostInfoCacheTTL      = 30 * time.Second
+	maxStatsResponseBytes = 4 << 20
 )
 
 var (
@@ -182,7 +184,7 @@ func getContainerStats(ctx context.Context, apiClient *client.Client, containerI
 	defer stats.Body.Close()
 
 	var statsJSON container.StatsResponse
-	if err := json.NewDecoder(stats.Body).Decode(&statsJSON); err != nil {
+	if err := json.NewDecoder(io.LimitReader(stats.Body, maxStatsResponseBytes)).Decode(&statsJSON); err != nil {
 		return metrics.ContainerStats{}
 	}
 

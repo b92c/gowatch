@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -204,5 +205,31 @@ func TestGlobalAndConcurrentAccess(t *testing.T) {
 	}
 	if sm.CollectionErrorsTotal != 32 {
 		t.Fatalf("expected 32 collection errors, got %d", sm.CollectionErrorsTotal)
+	}
+}
+
+func TestLoggerRedactsSecretsAndRejectsSymlinkLogFile(t *testing.T) {
+	l := NewLogger("", false)
+	l.RecordAction("auth_test", "https://user:supersecret@example.com/api Bearer tok123 token=abc999")
+	entries := l.Entries()
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(entries))
+	}
+	d := entries[0].Detail
+	if strings.Contains(d, "supersecret") || strings.Contains(d, "tok123") || strings.Contains(d, "abc999") {
+		t.Fatalf("secret was not redacted: %q", d)
+	}
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.log")
+	link := filepath.Join(dir, "audit.log")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if err := appendJSONLine(link, Entry{Action: "test"}); err == nil {
+		t.Fatal("expected appendJSONLine to reject symlink log file")
 	}
 }

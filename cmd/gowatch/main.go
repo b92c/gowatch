@@ -194,6 +194,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var reportSrv *report.Server
 	if cfg.Reporting.API.Enabled {
 		reportSrv = report.NewServer(cfg.Reporting.API.Address)
+		if tok := os.Getenv("GOWATCH_REPORT_API_TOKEN"); tok != "" {
+			reportSrv.SetBearerToken(tok)
+		}
 		if err := reportSrv.Start(); err != nil {
 			fmt.Fprintf(stderr, "gowatch: reporting.api: %v\n", err)
 			return 1

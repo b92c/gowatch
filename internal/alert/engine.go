@@ -24,29 +24,45 @@ type ContainerEvaluatorData struct {
 }
 
 type AlertEngine struct {
-	activeAlerts map[string]*Alert
-	hitCounters  map[string]int
-	notifyFn     func(Alert)
-	rules        []AlertRule
-	totalFired   int
-	mu           sync.RWMutex
+	activeAlerts     map[string]*Alert
+	hitCounters      map[string]int
+	compiledPatterns map[string]*regexp.Regexp
+	notifyFn         func(Alert)
+	rules            []AlertRule
+	totalFired       int
+	mu               sync.RWMutex
 }
 
 func NewAlertEngine(rules []AlertRule) *AlertEngine {
 	if len(rules) == 0 {
 		rules = DefaultRules()
 	}
-	return &AlertEngine{
+	ae := &AlertEngine{
 		rules:        rules,
 		activeAlerts: make(map[string]*Alert),
 		hitCounters:  make(map[string]int),
 	}
+	ae.compiledPatterns = compileRulePatterns(rules)
+	return ae
 }
 
 func (ae *AlertEngine) SetRules(rules []AlertRule) {
 	ae.mu.Lock()
 	defer ae.mu.Unlock()
 	ae.rules = rules
+	ae.compiledPatterns = compileRulePatterns(rules)
+}
+
+func compileRulePatterns(rules []AlertRule) map[string]*regexp.Regexp {
+	compiled := make(map[string]*regexp.Regexp)
+	for _, r := range rules {
+		if r.Pattern != "" {
+			if re, err := regexp.Compile("(?i)" + r.Pattern); err == nil {
+				compiled[r.Pattern] = re
+			}
+		}
+	}
+	return compiled
 }
 
 // SetNotifyFunc registers a callback invoked on alert firing or resolution.
@@ -188,7 +204,7 @@ func (ae *AlertEngine) evaluateRule(c ContainerEvaluatorData, host metrics.HostI
 		if rule.Pattern == "" {
 			return 0, false
 		}
-		matches := countLogPatternMatches(c.Logs, rule.Pattern)
+		matches := countLogPatternMatches(c.Logs, rule.Pattern, ae.compiledPatterns[rule.Pattern])
 		return float64(matches), float64(matches) >= rule.Threshold
 
 	default:
@@ -196,10 +212,13 @@ func (ae *AlertEngine) evaluateRule(c ContainerEvaluatorData, host metrics.HostI
 	}
 }
 
-func countLogPatternMatches(logs []string, pattern string) int {
-	re, err := regexp.Compile("(?i)" + pattern)
+func countLogPatternMatches(logs []string, pattern string, precompiled *regexp.Regexp) int {
+	re := precompiled
+	if re == nil {
+		re, _ = regexp.Compile("(?i)" + pattern)
+	}
 	count := 0
-	if err == nil {
+	if re != nil {
 		for _, line := range logs {
 			if re.MatchString(line) {
 				count++

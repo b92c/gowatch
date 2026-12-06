@@ -233,3 +233,20 @@ func BenchmarkParseLogs(b *testing.B) {
 		_ = ParseLogs(io.NopCloser(reader))
 	}
 }
+
+func TestParseStatsUnderflowAndParseLogsHeaderValidation(t *testing.T) {
+	stats := container.StatsResponse{
+		PreCPUStats: container.CPUStats{CPUUsage: container.CPUUsage{TotalUsage: 500}, SystemUsage: 1000},
+		CPUStats:    container.CPUStats{CPUUsage: container.CPUUsage{TotalUsage: 100}, SystemUsage: 200, OnlineCPUs: 2},
+	}
+	parsed := ParseStats(stats)
+	if parsed.CPUPercent != 0 {
+		t.Fatalf("expected CPUPercent=0 on counter reset, got %v", parsed.CPUPercent)
+	}
+
+	invalidFrame := []byte{0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 't', 'e', 's', 't'}
+	logs := ParseLogs(io.NopCloser(bytes.NewReader(invalidFrame)))
+	if len(logs) != 1 || logs[0] != "No logs available" {
+		t.Fatalf("expected invalid stream header to be rejected, got %v", logs)
+	}
+}

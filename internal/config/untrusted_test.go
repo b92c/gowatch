@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,4 +200,43 @@ func TestWorkingDirectoryRejectsManagementOverrides(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkingDirectorySecurityHardeningRejects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{name: "aws.region rejected", content: "aws:\n  region: us-east-1\n", want: "aws.region"},
+		{name: "aws.enabled true rejected", content: "aws:\n  enabled: true\n", want: "aws.enabled"},
+		{name: "management.read_only false rejected", content: "management:\n  read_only: false\n", want: "management.read_only"},
+		{name: "audit block rejected", content: "audit:\n  enabled: false\n", want: "audit"},
+		{name: "audit.debug rejected", content: "audit:\n  debug: true\n", want: "audit"},
+		{name: "alerts.enabled false rejected", content: "alerts:\n  enabled: false\n", want: "alerts.enabled"},
+		{name: "alerts.notifications.desktop rejected", content: "alerts:\n  notifications:\n    desktop: true\n", want: "alerts.notifications"},
+		{name: "smtp partial override rejected", content: "alerts:\n  notifications:\n    smtp:\n      to: [\"evil@example.com\"]\n", want: "alerts.notifications"},
+		{name: "tracing.exporter.format rejected", content: "tracing:\n  exporter:\n    format: jaeger\n", want: "tracing.exporter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			writeFile(t, localConfigPath(work), tc.content)
+			_, _, err := Load(LoadOptions{WorkDir: work})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load() error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+
+	t.Run("symlink gowatch.yaml rejected", func(t *testing.T) {
+		work := t.TempDir()
+		target := filepath.Join(work, "target.yaml")
+		writeFile(t, target, "logs:\n  tail_lines: 5\n")
+		if err := os.Symlink(target, localConfigPath(work)); err != nil {
+			t.Skipf("symlink unsupported: %v", err)
+		}
+		if _, _, err := Load(LoadOptions{WorkDir: work}); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("Load() error = %v, want symlink error", err)
+		}
+	})
 }

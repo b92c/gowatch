@@ -3,17 +3,27 @@ package notify
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/smtp"
+	"net/url"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/b92c/gowatch/internal/alert"
+)
+
+const (
+	maxNotifyConcurrency = 16
+	maxSentHistory       = 10000
 )
 
 // Options configures all supported alert notification channels.
@@ -44,7 +54,8 @@ type SMTPOptions struct {
 type Dispatcher struct {
 	client  *http.Client
 	sent    map[string]bool
-	desktop func(title, body string) error
+	sem     chan struct{}
+	desktop func(ctx context.Context, title, body string) error
 	smtpFn  func(addr string, auth smtp.Auth, from string, to []string, msg []byte) error
 	opts    Options
 	mu      sync.Mutex
@@ -52,10 +63,24 @@ type Dispatcher struct {
 
 // NewDispatcher creates a Dispatcher with the given options.
 func NewDispatcher(opts Options) *Dispatcher {
+	var tr *http.Transport
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr = def.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	return &Dispatcher{
-		opts:    opts,
-		client:  &http.Client{Timeout: 5 * time.Second},
+		opts: opts,
+		client: &http.Client{
+			Timeout:   5 * time.Second,
+			Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		sent:    make(map[string]bool),
+		sem:     make(chan struct{}, maxNotifyConcurrency),
 		desktop: sendDesktopNotification,
 		smtpFn:  smtp.SendMail,
 	}
@@ -78,7 +103,13 @@ func (d *Dispatcher) Notify(a alert.Alert) {
 	if !d.Enabled() || !d.markSent(a) {
 		return
 	}
+	select {
+	case d.sem <- struct{}{}:
+	default:
+		return
+	}
 	go func() {
+		defer func() { <-d.sem }()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = d.SendSync(ctx, a)
@@ -91,6 +122,9 @@ func (d *Dispatcher) markSent(a alert.Alert) bool {
 	defer d.mu.Unlock()
 	if d.sent[key] {
 		return false
+	}
+	if len(d.sent) >= maxSentHistory {
+		clear(d.sent)
 	}
 	d.sent[key] = true
 	return true
@@ -172,18 +206,26 @@ func (d *Dispatcher) SendSync(ctx context.Context, a alert.Alert) error {
 		record(d.sendEmail(title, body))
 	}
 	if d.opts.Desktop && d.desktop != nil {
-		record(d.desktop(title, body))
+		record(d.desktop(ctx, title, body))
 	}
 
 	return firstErr
 }
 
-func (d *Dispatcher) postJSON(ctx context.Context, url string, payload any) error {
+func redactEndpoint(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "<endpoint>"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func (d *Dispatcher) postJSON(ctx context.Context, targetURL string, payload any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
@@ -194,9 +236,22 @@ func (d *Dispatcher) postJSON(ctx context.Context, url string, payload any) erro
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("notification endpoint %s returned HTTP %d", url, resp.StatusCode)
+		return fmt.Errorf("notification endpoint %s returned HTTP %d", redactEndpoint(targetURL), resp.StatusCode)
 	}
 	return nil
+}
+
+func stripCRLF(s string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+}
+
+func stripControlChars(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 func (d *Dispatcher) sendEmail(subject, body string) error {
@@ -205,18 +260,22 @@ func (d *Dispatcher) sendEmail(subject, body string) error {
 	if port == 0 {
 		port = 587
 	}
-	addr := fmt.Sprintf("%s:%d", s.Host, port)
-	from := s.From
+	addr := net.JoinHostPort(stripCRLF(s.Host), strconv.Itoa(port))
+	from := stripCRLF(s.From)
 	if from == "" {
 		from = "gowatch@localhost"
 	}
+	sanitizedTo := make([]string, len(s.To))
+	for i, rcpt := range s.To {
+		sanitizedTo[i] = stripCRLF(rcpt)
+	}
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\n%s\r\n",
-		from, strings.Join(s.To, ", "), subject, body)
+		from, strings.Join(sanitizedTo, ", "), stripCRLF(subject), body)
 	var auth smtp.Auth
 	if s.Username != "" {
 		auth = smtp.PlainAuth("", s.Username, s.Password, s.Host)
 	}
-	return d.smtpFn(addr, auth, from, s.To, []byte(msg))
+	return d.smtpFn(addr, auth, from, sanitizedTo, []byte(msg))
 }
 
 func mapPagerDutySeverity(s alert.Severity) string {
@@ -226,13 +285,21 @@ func mapPagerDutySeverity(s alert.Severity) string {
 	return "warning"
 }
 
-func sendDesktopNotification(title, body string) error {
+func sendDesktopNotification(ctx context.Context, title, body string) error {
+	cleanTitle := stripControlChars(title)
+	cleanBody := stripControlChars(body)
 	switch runtime.GOOS {
 	case "darwin":
-		script := fmt.Sprintf("display notification %q with title %q", body, title)
-		return exec.Command("osascript", "-e", script).Run() // #nosec G204 -- fixed binary with quoted AppleScript literals
+		return exec.CommandContext( // #nosec G204 -- fixed binary passing notification strings as argv parameters
+			ctx,
+			"osascript",
+			"-e", "on run argv",
+			"-e", "display notification (item 1 of argv) with title (item 2 of argv)",
+			"-e", "end run",
+			"--", cleanBody, cleanTitle,
+		).Run()
 	case "linux":
-		return exec.Command("notify-send", title, body).Run() // #nosec G204 -- fixed binary with explicit arguments
+		return exec.CommandContext(ctx, "notify-send", "--", cleanTitle, cleanBody).Run() // #nosec G204 -- fixed binary with '--' separator
 	default:
 		return nil
 	}

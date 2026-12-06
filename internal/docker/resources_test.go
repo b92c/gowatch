@@ -539,4 +539,7 @@ func TestListAndInspectVolumes(t *testing.T) {
 	if _, err := mgr.InspectVolume(context.Background(), "local", "missing"); err == nil {
 		t.Fatal("expected inspect error for missing volume")
 	}
+	if err := validateContainerLimits(ContainerLimits{MemoryMB: 1 << 50}); err == nil {
+		t.Fatal("expected overflow memory limit to be rejected")
+	}
 }

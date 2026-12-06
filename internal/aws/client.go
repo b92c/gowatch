@@ -3,15 +3,20 @@ package aws
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
+
+var awsRegionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
 
 type AWSResource struct {
 	Metrics     map[string]float64 `json:"metrics,omitempty"`
@@ -88,12 +93,29 @@ func NewAWSClientManagerWithOptions(o Options) *AWSClientManager {
 		region:      region,
 		endpointURL: endpointURL,
 		creds:       LoadCredentials(),
-		httpClient:  &http.Client{Timeout: 10 * time.Second},
+		httpClient:  newHardenedHTTPClient(10 * time.Second),
 		state: AWSState{
 			Enabled:     enabled,
 			Region:      region,
 			EndpointURL: endpointURL,
 			Resources:   make([]AWSResource, 0),
+		},
+	}
+}
+
+func newHardenedHTTPClient(timeout time.Duration) *http.Client {
+	var tr *http.Transport
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr = def.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
 }
@@ -156,8 +178,29 @@ func (m *AWSClientManager) serviceEndpoint(service string) string {
 
 // DoSignedRequest executes an AWS HTTP request signed with SigV4 when credentials are available.
 func (m *AWSClientManager) DoSignedRequest(ctx context.Context, service, method, path string, headers map[string]string, body []byte) ([]byte, int, error) {
-	url := m.serviceEndpoint(service) + path
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+	m.mu.RLock()
+	ep := m.endpointURL
+	region := m.region
+	creds := m.creds
+	httpClient := m.httpClient
+	m.mu.RUnlock()
+
+	if ep == "" {
+		if !awsRegionPattern.MatchString(region) {
+			return nil, 0, fmt.Errorf("invalid AWS region %q", region)
+		}
+	}
+
+	rawURL := m.serviceEndpoint(service) + path
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, 0, err
+	}
+	if ep == "" && !strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".amazonaws.com") {
+		return nil, 0, fmt.Errorf("unexpected AWS endpoint host %q", parsed.Hostname())
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -165,17 +208,11 @@ func (m *AWSClientManager) DoSignedRequest(ctx context.Context, service, method,
 		req.Header.Set(k, v)
 	}
 
-	m.mu.RLock()
-	creds := m.creds
-	region := m.region
-	client := m.httpClient
-	m.mu.RUnlock()
-
 	if creds.AccessKeyID != "" && creds.SecretAccessKey != "" {
 		SignRequest(req, body, creds, region, service, time.Now())
 	}
 
-	resp, err := client.Do(req) // #nosec G107 -- AWS SDK-style endpoint configured by user/environment
+	resp, err := httpClient.Do(req) // #nosec G107 -- AWS SDK-style endpoint configured by user/environment
 	if err != nil {
 		return nil, 0, err
 	}

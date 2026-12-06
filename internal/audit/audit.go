@@ -3,14 +3,34 @@ package audit
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 )
+
+var (
+	bearerAuthPattern  = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`)
+	urlUserinfoPattern = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s:]+):([^/@\s]+)@`)
+	kvSecretPattern    = regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api_key|apikey|routing_key)\s*=\s*([^\s,;]+)`)
+)
+
+// RedactSecrets masks common secret patterns (tokens, passwords, URL userinfo)
+// before persisting or returning audit details.
+func RedactSecrets(s string) string {
+	if s == "" {
+		return s
+	}
+	out := urlUserinfoPattern.ReplaceAllString(s, `${1}${2}:[REDACTED]@`)
+	out = bearerAuthPattern.ReplaceAllString(out, `${1} [REDACTED]`)
+	out = kvSecretPattern.ReplaceAllString(out, `${1}=[REDACTED]`)
+	return out
+}
 
 const (
 	maxEntries = 500
@@ -136,7 +156,7 @@ func (l *Logger) recordLocked(level, action, detail string) {
 	entry := Entry{
 		Timestamp: time.Now().UTC(),
 		Action:    action,
-		Detail:    detail,
+		Detail:    RedactSecrets(detail),
 		Level:     level,
 	}
 
@@ -180,10 +200,19 @@ func appendJSONLine(logFilePath string, entry Entry) error {
 	}
 	data = append(data, '\n')
 
+	if info, statErr := os.Lstat(cleanPath); statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return fmt.Errorf("audit log path %s must not be a symlink or special file", cleanPath)
+		}
+	}
+
 	// #nosec G304 -- logFilePath is an operator-configured audit file path.
 	f, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, filePerm)
 	if err != nil {
 		return err
+	}
+	if st, stErr := f.Stat(); stErr == nil && st.Mode().Perm()&0o077 != 0 {
+		_ = f.Chmod(filePerm)
 	}
 
 	_, writeErr := f.Write(data)

@@ -38,6 +38,10 @@ func ParseStats(statsJSON container.StatsResponse) metrics.ContainerStats {
 	if statsJSON.PreCPUStats.CPUUsage.TotalUsage == 0 || statsJSON.PreCPUStats.SystemUsage == 0 {
 		return parsed
 	}
+	if statsJSON.CPUStats.CPUUsage.TotalUsage <= statsJSON.PreCPUStats.CPUUsage.TotalUsage ||
+		statsJSON.CPUStats.SystemUsage <= statsJSON.PreCPUStats.SystemUsage {
+		return parsed
+	}
 
 	cpuDelta := float64(statsJSON.CPUStats.CPUUsage.TotalUsage - statsJSON.PreCPUStats.CPUUsage.TotalUsage)
 	systemDelta := float64(statsJSON.CPUStats.SystemUsage - statsJSON.PreCPUStats.SystemUsage)
@@ -71,26 +75,35 @@ const (
 	logFrameHeaderSize    = 8
 	logFramePayloadSizeAt = 4
 	maxLogFrameSize       = 1 << 20
+	maxTotalLogBytes      = 8 << 20
+	maxLogLines           = 10000
 )
 
 func ParseLogs(rawLogs io.ReadCloser) []string {
-	var logs []string
+	var (
+		logs       []string
+		totalBytes int64
+	)
 	frameHeader := make([]byte, logFrameHeaderSize)
 	scratch := make([]byte, 0, 4096)
 
-	for {
+	for len(logs) < maxLogLines && totalBytes < maxTotalLogBytes {
 		_, err := io.ReadFull(rawLogs, frameHeader)
 		if err != nil {
 			break
 		}
+		if frameHeader[0] > 2 || frameHeader[1] != 0 || frameHeader[2] != 0 || frameHeader[3] != 0 {
+			break
+		}
 
-		payloadSize := int(binary.BigEndian.Uint32(frameHeader[logFramePayloadSizeAt:]))
+		payloadSize := int64(binary.BigEndian.Uint32(frameHeader[logFramePayloadSizeAt:]))
 		if payloadSize <= 0 {
 			continue
 		}
 
-		readSize := min(payloadSize, maxLogFrameSize)
-		remaining := payloadSize - readSize
+		readSize := int(min(payloadSize, int64(maxLogFrameSize)))
+		remaining := payloadSize - int64(readSize)
+		totalBytes += int64(readSize)
 
 		if readSize > cap(scratch) {
 			scratch = make([]byte, readSize)
@@ -104,7 +117,7 @@ func ParseLogs(rawLogs io.ReadCloser) []string {
 		}
 
 		if remaining > 0 {
-			if _, err := io.CopyN(io.Discard, rawLogs, int64(remaining)); err != nil {
+			if _, err := io.CopyN(io.Discard, rawLogs, remaining); err != nil {
 				break
 			}
 		}

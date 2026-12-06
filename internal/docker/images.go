@@ -252,7 +252,7 @@ func (m *Manager) BuildImage(ctx context.Context, host string, req ImageBuildReq
 		return err
 	}
 
-	tarReader, err := createBuildContextTar(ctxDir)
+	tarReader, err := createBuildContextTar(ctx, ctxDir)
 	if err != nil {
 		audit.Global().RecordAction("image_build_error", fmt.Sprintf("%s: %v", target, err))
 		return err
@@ -363,6 +363,12 @@ type dockerIgnoreRule struct {
 	negated bool
 }
 
+const (
+	maxDockerIgnoreBytes = 1 << 20
+	maxBuildContextBytes = 512 << 20
+	maxBuildContextFiles = 100000
+)
+
 func loadDockerIgnore(root *os.Root) ([]dockerIgnoreRule, bool, error) {
 	f, err := root.Open(".dockerignore")
 	if err != nil {
@@ -375,7 +381,8 @@ func loadDockerIgnore(root *os.Root) ([]dockerIgnoreRule, bool, error) {
 
 	var rules []dockerIgnoreRule
 	hasNegation := false
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(io.LimitReader(f, maxDockerIgnoreBytes))
+	scanner.Buffer(make([]byte, 0, 64*1024), maxDockerIgnoreBytes)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -421,21 +428,76 @@ func matchDockerIgnorePattern(pattern, relSlash string) bool {
 	if relSlash == pattern || strings.HasPrefix(relSlash, pattern+"/") {
 		return true
 	}
+	if strings.Contains(pattern, "**") {
+		patParts := strings.Split(pattern, "/")
+		pathParts := strings.Split(relSlash, "/")
+		if matchSegments(patParts, pathParts) {
+			return true
+		}
+		// Match any ancestor directory against the pattern too.
+		for i := 1; i < len(pathParts); i++ {
+			if matchSegments(patParts, pathParts[:i]) {
+				return true
+			}
+		}
+		return false
+	}
 	if matched, err := path.Match(pattern, relSlash); err == nil && matched {
 		return true
 	}
 	if !strings.Contains(pattern, "/") {
-		if matched, err := path.Match(pattern, path.Base(relSlash)); err == nil && matched {
-			return true
+		for _, seg := range strings.Split(relSlash, "/") {
+			if matched, err := path.Match(pattern, seg); err == nil && matched {
+				return true
+			}
+		}
+	} else {
+		// Check if any ancestor directory matches the multi-segment wildcard pattern.
+		parts := strings.Split(relSlash, "/")
+		for i := 1; i < len(parts); i++ {
+			if matched, err := path.Match(pattern, strings.Join(parts[:i], "/")); err == nil && matched {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func createBuildContextTar(contextDir string) (io.ReadCloser, error) {
+func matchSegments(patParts, pathParts []string) bool {
+	if len(patParts) == 0 {
+		return len(pathParts) == 0
+	}
+	if patParts[0] == "**" {
+		for len(patParts) > 1 && patParts[1] == "**" {
+			patParts = patParts[1:]
+		}
+		if len(patParts) == 1 {
+			return true
+		}
+		for i := 0; i <= len(pathParts); i++ {
+			if matchSegments(patParts[1:], pathParts[i:]) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(pathParts) == 0 {
+		return false
+	}
+	matched, err := path.Match(patParts[0], pathParts[0])
+	if err != nil || !matched {
+		return false
+	}
+	return matchSegments(patParts[1:], pathParts[1:])
+}
+
+func createBuildContextTar(ctx context.Context, contextDir string) (io.ReadCloser, error) {
 	absRoot, err := filepath.Abs(contextDir)
 	if err != nil {
 		return nil, err
+	}
+	if resolved, err := filepath.EvalSymlinks(absRoot); err == nil {
+		absRoot = resolved
 	}
 	root, err := os.OpenRoot(absRoot)
 	if err != nil {
@@ -461,9 +523,17 @@ func createBuildContextTar(contextDir string) (io.ReadCloser, error) {
 		}()
 
 		tw := tar.NewWriter(pw)
+		var totalBytes int64
+		var fileCount int
+
 		writeErr = filepath.WalkDir(absRoot, func(currPath string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
+			}
+			if ctx != nil {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 			}
 			rel, err := filepath.Rel(absRoot, currPath)
 			if err != nil {
@@ -488,7 +558,12 @@ func createBuildContextTar(contextDir string) (io.ReadCloser, error) {
 				return nil
 			}
 
-			info, err := os.Lstat(currPath)
+			fileCount++
+			if fileCount > maxBuildContextFiles {
+				return fmt.Errorf("build context exceeds %d files", maxBuildContextFiles)
+			}
+
+			info, err := root.Lstat(rel)
 			if err != nil {
 				return err
 			}
@@ -496,7 +571,7 @@ func createBuildContextTar(contextDir string) (io.ReadCloser, error) {
 
 			switch {
 			case mode&os.ModeSymlink != 0:
-				linkTarget, err := os.Readlink(currPath)
+				linkTarget, err := root.Readlink(rel)
 				if err != nil {
 					return err
 				}
@@ -517,19 +592,31 @@ func createBuildContextTar(contextDir string) (io.ReadCloser, error) {
 				hdr.Name = relSlash + "/"
 				return tw.WriteHeader(hdr)
 			case mode.IsRegular():
-				hdr, err := tar.FileInfoHeader(info, "")
-				if err != nil {
-					return err
-				}
-				hdr.Name = relSlash
-				if err := tw.WriteHeader(hdr); err != nil {
-					return err
-				}
 				f, err := root.Open(rel)
 				if err != nil {
 					return err
 				}
-				_, copyErr := io.Copy(tw, f)
+				fInfo, err := f.Stat()
+				if err != nil {
+					_ = f.Close()
+					return err
+				}
+				totalBytes += fInfo.Size()
+				if totalBytes > maxBuildContextBytes {
+					_ = f.Close()
+					return fmt.Errorf("build context exceeds %d bytes", maxBuildContextBytes)
+				}
+				hdr, err := tar.FileInfoHeader(fInfo, "")
+				if err != nil {
+					_ = f.Close()
+					return err
+				}
+				hdr.Name = relSlash
+				if err := tw.WriteHeader(hdr); err != nil {
+					_ = f.Close()
+					return err
+				}
+				_, copyErr := io.CopyN(tw, f, fInfo.Size())
 				closeErr := f.Close()
 				if copyErr != nil {
 					return copyErr
