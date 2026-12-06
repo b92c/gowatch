@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/moby/moby/client"
 	"golang.org/x/term"
@@ -35,10 +36,12 @@ func watchResize(ctx context.Context, cli ManagementClient, execID string, stdin
 			case <-sigCh:
 				w, h, err := term.GetSize(fd)
 				if err == nil && w > 0 && h > 0 {
-					_, _ = cli.ExecResize(ctx, execID, client.ExecResizeOptions{
+					rCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+					_, _ = cli.ExecResize(rCtx, execID, client.ExecResizeOptions{
 						Width:  uint(w),
 						Height: uint(h),
 					})
+					cancel()
 				}
 			}
 		}

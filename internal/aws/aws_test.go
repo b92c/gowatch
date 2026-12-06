@@ -219,3 +219,41 @@ func TestAWSCollectAllErrorSetsDisconnectedState(t *testing.T) {
 		t.Errorf("expected Connected=false and non-empty LastError, got %+v", state)
 	}
 }
+
+func TestDoSignedRequestRejectsInvalidRegionAndRedirects(t *testing.T) {
+	for _, key := range awsEnvKeys {
+		t.Setenv(key, "")
+	}
+	mgr := NewAWSClientManagerWithOptions(Options{
+		Region:  "us-east-1@attacker.example",
+		Enabled: boolPtr(true),
+	})
+	if _, _, err := mgr.DoSignedRequest(context.Background(), "logs", http.MethodGet, "/", nil, nil); err == nil {
+		t.Fatal("expected invalid region to be rejected")
+	}
+
+	redirTargetHit := false
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirTargetHit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer targetSrv.Close()
+
+	origSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, targetSrv.URL, http.StatusTemporaryRedirect)
+	}))
+	defer origSrv.Close()
+
+	mgr2 := NewAWSClientManagerWithOptions(Options{
+		Region:      "us-east-1",
+		EndpointURL: origSrv.URL,
+		Enabled:     boolPtr(true),
+	})
+	_, code, err := mgr2.DoSignedRequest(context.Background(), "logs", http.MethodGet, "/", nil, nil)
+	if err != nil || code != http.StatusTemporaryRedirect {
+		t.Fatalf("expected 307 without following redirect, got code=%d err=%v", code, err)
+	}
+	if redirTargetHit {
+		t.Fatal("redirect target should not have been contacted")
+	}
+}

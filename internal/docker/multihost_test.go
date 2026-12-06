@@ -177,6 +177,7 @@ func TestMultiHostNewManagerValidation(t *testing.T) {
 }
 
 func TestParseSSHArgs(t *testing.T) {
+	sshHardening := []string{"-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-T", "-e", "none"}
 	tests := []struct {
 		name    string
 		address string
@@ -186,17 +187,17 @@ func TestParseSSHArgs(t *testing.T) {
 		{
 			name:    "host only",
 			address: "ssh://docker.example.com",
-			want:    []string{"--", "docker.example.com", "docker", "system", "dial-stdio"},
+			want:    append(append([]string(nil), sshHardening...), "--", "docker.example.com", "docker", "system", "dial-stdio"),
 		},
 		{
 			name:    "user host and port",
 			address: "ssh://ops@docker.example.com:2222",
-			want:    []string{"-p", "2222", "--", "ops@docker.example.com", "docker", "system", "dial-stdio"},
+			want:    append(append([]string(nil), sshHardening...), "-p", "2222", "--", "ops@docker.example.com", "docker", "system", "dial-stdio"),
 		},
 		{
 			name:    "user host port and socket path",
 			address: "ssh://ops@docker.example.com:2222/run/docker.sock",
-			want:    []string{"-p", "2222", "--", "ops@docker.example.com", "docker", "-H", "unix:///run/docker.sock", "system", "dial-stdio"},
+			want:    append(append([]string(nil), sshHardening...), "-p", "2222", "--", "ops@docker.example.com", "docker", "-H", "'unix:///run/docker.sock'", "system", "dial-stdio"),
 		},
 		{
 			name:    "host starting with dash is rejected",

@@ -481,7 +481,7 @@ func (m *Manager) ExecCommand(ctx context.Context, host, containerID string, cmd
 		}, fmt.Errorf("exec inspect: %w", err)
 	}
 
-	audit.Global().RecordAction("container_exec", fmt.Sprintf("%s cmd=%q exit=%d", target, strings.Join(cmd, " "), inspected.ExitCode))
+	audit.Global().RecordAction("container_exec", fmt.Sprintf("%s cmd=%q argc=%d exit=%d", target, cmd[0], len(cmd), inspected.ExitCode))
 	return ExecResult{
 		Stdout:    stdoutBuf.buf.String(),
 		Stderr:    stderrBuf.buf.String(),

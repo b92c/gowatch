@@ -80,18 +80,44 @@ type source struct {
 	untrusted bool
 }
 
+const maxConfigFileBytes = 1 << 20
+
 // applyFile decodes one config file over c. It reports whether the file
 // existed; a missing file is only an error when the source is required.
 func (c *Config) applyFile(src source) (bool, error) {
 	// The path is chosen by the local user (--config flag or the fixed default
 	// locations), so it is cleaned but not restricted to a directory.
 	clean := filepath.Clean(src.path)
-	data, err := os.ReadFile(clean)
+	if src.untrusted {
+		info, err := os.Lstat(clean)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && !src.required {
+				return false, nil
+			}
+			return false, fmt.Errorf("reading config file: %w", err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return false, fmt.Errorf("reading config file: %s must not be a symlink", clean)
+		}
+		if !info.Mode().IsRegular() {
+			return false, fmt.Errorf("reading config file: %s must be a regular file", clean)
+		}
+	}
+
+	f, err := os.Open(clean) // #nosec G304 -- config path comes from trusted CLI/home/cwd locations checked above
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && !src.required {
 			return false, nil
 		}
 		return false, fmt.Errorf("reading config file: %w", err)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, maxConfigFileBytes+1))
+	_ = f.Close()
+	if readErr != nil {
+		return false, fmt.Errorf("reading config file: %w", readErr)
+	}
+	if len(data) > maxConfigFileBytes {
+		return false, fmt.Errorf("reading config file: %s exceeds %d bytes", clean, maxConfigFileBytes)
 	}
 
 	if src.untrusted {
@@ -101,7 +127,7 @@ func (c *Config) applyFile(src source) (bool, error) {
 		if err := decodeStrict(clean, data, &probe); err != nil {
 			return true, err
 		}
-		if err := probe.untrustedSettings(clean); err != nil {
+		if err := errors.Join(probe.untrustedSettings(clean), checkUntrustedYAML(clean, data)); err != nil {
 			return true, err
 		}
 	}

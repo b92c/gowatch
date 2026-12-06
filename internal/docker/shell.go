@@ -29,13 +29,15 @@ func (m *Manager) OpenInteractiveShell(ctx context.Context, host, containerID, s
 		return err
 	}
 
-	var consoleSize client.ConsoleSize
+	var (
+		consoleSize client.ConsoleSize
+		fd          int
+		isTTY       bool
+	)
 	if stdin != nil {
-		fd := int(stdin.Fd())
+		fd = int(stdin.Fd())
 		if term.IsTerminal(fd) {
-			if state, rawErr := term.MakeRaw(fd); rawErr == nil {
-				defer func() { _ = term.Restore(fd, state) }()
-			}
+			isTTY = true
 			if w, h, sizeErr := term.GetSize(fd); sizeErr == nil && w > 0 && h > 0 {
 				consoleSize = client.ConsoleSize{
 					Width:  uint(w),
@@ -45,13 +47,21 @@ func (m *Manager) OpenInteractiveShell(ctx context.Context, host, containerID, s
 		}
 	}
 
-	created, attached, err := createAndAttachShell(ctx, cli, containerID, shell, consoleSize)
+	attachCtx, cancelAttach := context.WithTimeout(ctx, m.opts.ExecTimeout)
+	created, attached, err := createAndAttachShell(attachCtx, cli, containerID, shell, consoleSize)
 	if err != nil && shell != defaultShellPath {
-		created, attached, err = createAndAttachShell(ctx, cli, containerID, defaultShellPath, consoleSize)
+		created, attached, err = createAndAttachShell(attachCtx, cli, containerID, defaultShellPath, consoleSize)
 	}
+	cancelAttach()
 	if err != nil {
 		audit.Global().RecordAction("container_shell_error", fmt.Sprintf("%s: %v", target, err))
 		return err
+	}
+
+	if isTTY {
+		if state, rawErr := term.MakeRaw(fd); rawErr == nil {
+			defer func() { _ = term.Restore(fd, state) }()
+		}
 	}
 
 	stopResize := watchResize(ctx, cli, created.ID, stdin)

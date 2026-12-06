@@ -27,8 +27,11 @@ type Trace struct {
 	HasError  bool          `json:"has_error"`
 }
 
-const MaxTraceStoreSize = 500
-const TraceTTL = 5 * time.Minute
+const (
+	MaxTraceStoreSize = 500
+	MaxSpansPerTrace  = 1000
+	TraceTTL          = 5 * time.Minute
+)
 
 type TraceStore struct {
 	traces     map[string]*Trace
@@ -128,6 +131,11 @@ func (ts *TraceStore) AddSpan(span *Span) {
 				return
 			}
 		}
+	}
+
+	if len(tr.Spans) >= MaxSpansPerTrace {
+		ts.mu.Unlock()
+		return
 	}
 
 	tr.Spans = append(tr.Spans, span)

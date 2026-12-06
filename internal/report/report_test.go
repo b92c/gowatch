@@ -324,6 +324,7 @@ func TestServerEndpointsAndConcurrency(t *testing.T) {
 
 	baseURL := "http://" + srv.Addr()
 	client := &http.Client{Timeout: 3 * time.Second}
+	defer client.CloseIdleConnections()
 
 	// 1. /metrics
 	resp, err := client.Get(baseURL + "/metrics")
@@ -416,4 +417,59 @@ func TestServerEndpointsAndConcurrency(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestServerSecurityMiddlewareAndAuth(t *testing.T) {
+	srv := NewServer("127.0.0.1:0")
+	srv.SetBearerToken("secret-token-123")
+	srv.UpdateSnapshot(sampleSnapshot(time.Now()))
+	if err := srv.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Stop(ctx)
+	}()
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	defer client.CloseIdleConnections()
+	baseURL := "http://" + srv.Addr()
+
+	// Unauthenticated request returns 401
+	resp, err := client.Get(baseURL + "/metrics")
+	if err != nil {
+		t.Fatalf("unauth GET: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", resp.StatusCode)
+	}
+
+	// Non-loopback Host header returns 403 (DNS rebinding protection)
+	reqHost, _ := http.NewRequest(http.MethodGet, baseURL+"/metrics", nil)
+	reqHost.Host = "attacker.example:9090"
+	respHost, err := client.Do(reqHost)
+	if err != nil {
+		t.Fatalf("rebinding GET: %v", err)
+	}
+	_ = respHost.Body.Close()
+	if respHost.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for rebinding host, got %d", respHost.StatusCode)
+	}
+
+	// Authenticated HTML report returns 200 with security headers
+	reqOK, _ := http.NewRequest(http.MethodGet, baseURL+"/api/v1/report.html", nil)
+	reqOK.Header.Set("Authorization", "Bearer secret-token-123")
+	respOK, err := client.Do(reqOK)
+	if err != nil {
+		t.Fatalf("auth GET: %v", err)
+	}
+	_ = respOK.Body.Close()
+	if respOK.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", respOK.StatusCode)
+	}
+	if respOK.Header.Get("X-Content-Type-Options") != "nosniff" || respOK.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("missing security headers: %+v", respOK.Header)
+	}
 }

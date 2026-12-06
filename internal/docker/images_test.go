@@ -572,7 +572,28 @@ func TestManagerRemoveImage(t *testing.T) {
 }
 
 func TestBuildContextTarReadError(t *testing.T) {
-	if _, err := createBuildContextTar(filepath.Join(t.TempDir(), "does-not-exist")); err == nil {
+	if _, err := createBuildContextTar(context.Background(), filepath.Join(t.TempDir(), "does-not-exist")); err == nil {
 		t.Fatal("expected error for non-existent context dir")
+	}
+}
+
+func TestDockerIgnoreDoublestarAndWildcardDirWithNegation(t *testing.T) {
+	rules := []dockerIgnoreRule{
+		{pattern: "**/.env"},
+		{pattern: "**/*.pem"},
+		{pattern: "secret*"},
+		{pattern: "!keep.txt", negated: true},
+	}
+	if !isIgnoredPath("sub/dir/.env", rules) {
+		t.Error("expected **/.env to ignore sub/dir/.env")
+	}
+	if !isIgnoredPath("certs/prod/server.pem", rules) {
+		t.Error("expected **/*.pem to ignore certs/prod/server.pem")
+	}
+	if !isIgnoredPath("secrets/api.key", rules) {
+		t.Error("expected wildcard dir secret* to ignore secrets/api.key even when negation exists")
+	}
+	if isIgnoredPath("keep.txt", rules) {
+		t.Error("expected negated !keep.txt not to be ignored")
 	}
 }

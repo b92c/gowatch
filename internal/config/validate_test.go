@@ -261,3 +261,24 @@ func TestValidateManagementConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateSecurityHardening(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{name: "invalid aws region", yaml: "aws:\n  region: \"us-east-1@evil.com\"\n", want: "aws.region"},
+		{name: "invalid webhook scheme", yaml: "alerts:\n  notifications:\n    webhook_url: \"ftp://example.com/hook\"\n", want: "webhook_url"},
+		{name: "invalid smtp from", yaml: "alerts:\n  notifications:\n    smtp:\n      host: smtp.example.com\n      port: 587\n      from: \"not-an-email\"\n      to: [\"ops@example.com\"]\n", want: "smtp.from"},
+		{name: "oversized log pattern", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"" + strings.Repeat("a", 600) + "\"\n", want: "pattern must be at most"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := loadYAML(t, tt.yaml)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Load() error = %v, want substring %q", err, tt.want)
+			}
+		})
+	}
+}

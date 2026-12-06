@@ -3,7 +3,9 @@ package trace
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,8 +15,14 @@ import (
 	"time"
 )
 
+const (
+	maxExportConcurrency = 16
+	maxOTLPRequestBytes  = 4 << 20
+)
+
 type Exporter struct {
 	client    *http.Client
+	sem       chan struct{}
 	targetURL string
 	format    string
 }
@@ -29,10 +37,24 @@ func NewExporterWithFormat(targetURL, format string) *Exporter {
 	if f == "" {
 		f = "gowatch"
 	}
+	var tr *http.Transport
+	if def, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr = def.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	return &Exporter{
 		targetURL: targetURL,
 		format:    f,
-		client:    &http.Client{Timeout: 5 * time.Second},
+		sem:       make(chan struct{}, maxExportConcurrency),
+		client: &http.Client{
+			Timeout:   5 * time.Second,
+			Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 
@@ -41,7 +63,17 @@ func (e *Exporter) EnqueueTrace(tr Trace) {
 	if e == nil || e.targetURL == "" {
 		return
 	}
+	if e.sem != nil {
+		select {
+		case e.sem <- struct{}{}:
+		default:
+			return
+		}
+	}
 	go func() {
+		if e.sem != nil {
+			defer func() { <-e.sem }()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = e.ExportTrace(ctx, tr)
@@ -176,9 +208,12 @@ func (r *OTLPReceiver) Start() error {
 	mux.HandleFunc("/v1/traces", r.handleTraces)
 
 	r.server = &http.Server{
-		Handler:      mux,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 5 * time.Second,
+		Handler:           mux,
+		ReadHeaderTimeout: 2 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      5 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 
 	r.running = true
@@ -201,11 +236,47 @@ func (r *OTLPReceiver) Stop(ctx context.Context) error {
 	return r.server.Shutdown(ctx)
 }
 
+func isLoopbackHostHeader(hostHeader string) bool {
+	host := hostHeader
+	if h, _, err := net.SplitHostPort(hostHeader); err == nil {
+		host = h
+	}
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "127.0.0.1", "::1", "localhost":
+		return true
+	}
+	return false
+}
+
+func isLoopbackBindAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "127.0.0.1", "::1", "localhost":
+		return true
+	}
+	return false
+}
+
 func (r *OTLPReceiver) handleTraces(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	if isLoopbackBindAddr(r.addr) && !isLoopbackHostHeader(req.Host) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	if req.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	ct := strings.ToLower(strings.TrimSpace(req.Header.Get("Content-Type")))
+	if !strings.HasPrefix(ct, "application/json") {
+		http.Error(w, "Unsupported media type", http.StatusUnsupportedMediaType)
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, maxOTLPRequestBytes)
 
 	var payload struct {
 		ResourceSpans []struct {
@@ -234,6 +305,11 @@ func (r *OTLPReceiver) handleTraces(w http.ResponseWriter, req *http.Request) {
 	}
 
 	if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 		return
 	}
