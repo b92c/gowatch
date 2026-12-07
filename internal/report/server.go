@@ -25,8 +25,16 @@ type Server struct {
 	lifeMu      sync.Mutex
 }
 
+// defaultAddr is used when no address is given. net.Listen would take an empty
+// address as every interface on a random port.
+const defaultAddr = "127.0.0.1:9090"
+
 // NewServer creates a new reporting HTTP server bound to addr (e.g. "127.0.0.1:9090" or ":0").
+// An empty addr means defaultAddr.
 func NewServer(addr string) *Server {
+	if addr == "" {
+		addr = defaultAddr
+	}
 	return &Server{
 		addr: addr,
 	}

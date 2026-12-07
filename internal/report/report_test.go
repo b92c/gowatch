@@ -473,3 +473,14 @@ func TestServerSecurityMiddlewareAndAuth(t *testing.T) {
 		t.Fatalf("missing security headers: %+v", respOK.Header)
 	}
 }
+
+// net.Listen takes an empty address as every interface on a random port, so
+// the server must never be left with one.
+func TestNewServerDefaultsToLoopback(t *testing.T) {
+	if got := NewServer("").Addr(); got != "127.0.0.1:9090" {
+		t.Errorf("NewServer(\"\").Addr() = %q, want 127.0.0.1:9090", got)
+	}
+	if got := NewServer("127.0.0.1:0").Addr(); got != "127.0.0.1:0" {
+		t.Errorf("NewServer(\"127.0.0.1:0\").Addr() = %q, want it unchanged", got)
+	}
+}
