@@ -13,7 +13,7 @@ COPY . .
 
 RUN GOOS=linux GOARCH=amd64 make build
 
-FROM public.ecr.aws/docker/library/alpine:3.23
+FROM public.ecr.aws/docker/library/alpine:3.25
 
 COPY --from=builder go/src/bin/gowatch .
 
