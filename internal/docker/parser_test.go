@@ -6,7 +6,9 @@ import (
 	"io"
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/b92c/gowatch/pkg/metrics"
 	"github.com/moby/moby/api/types/container"
@@ -248,5 +250,41 @@ func TestParseStatsUnderflowAndParseLogsHeaderValidation(t *testing.T) {
 	logs := ParseLogs(io.NopCloser(bytes.NewReader(invalidFrame)))
 	if len(logs) != 1 || logs[0] != "No logs available" {
 		t.Fatalf("expected invalid stream header to be rejected, got %v", logs)
+	}
+}
+
+// zeroSizeFrames is a log stream that never ends and carries only frames of
+// size 0.
+type zeroSizeFrames struct{ served atomic.Int64 }
+
+func (z *zeroSizeFrames) Read(p []byte) (int, error) {
+	at := z.served.Load()
+	for i := range p {
+		p[i] = 0
+		if (at+int64(i))%logFrameHeaderSize == 0 {
+			p[i] = 1
+		}
+	}
+	z.served.Add(int64(len(p)))
+	return len(p), nil
+}
+
+// The stream comes from the Docker daemon. Empty frames carry no log line and
+// no payload, so they have to count against the read budget by themselves.
+func TestParseLogsStopsOnEndlessEmptyFrames(t *testing.T) {
+	src := &zeroSizeFrames{}
+	done := make(chan []string, 1)
+	go func() { done <- ParseLogs(io.NopCloser(src)) }()
+
+	select {
+	case logs := <-done:
+		if len(logs) != 1 || logs[0] != "No logs available" {
+			t.Errorf("logs = %q, want the no-logs placeholder", logs)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("ParseLogs is still reading after %d bytes of empty frames", src.served.Load())
+	}
+	if got := src.served.Load(); got > maxTotalLogBytes+logFrameHeaderSize {
+		t.Errorf("read %d bytes, want at most %d", got, maxTotalLogBytes+logFrameHeaderSize)
 	}
 }

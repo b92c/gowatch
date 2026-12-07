@@ -97,13 +97,16 @@ func ParseLogs(rawLogs io.ReadCloser) []string {
 		}
 
 		payloadSize := int64(binary.BigEndian.Uint32(frameHeader[logFramePayloadSizeAt:]))
+		// Everything read from the stream counts, the header and the part of
+		// an oversized frame that is thrown away included: a stream of empty
+		// frames must run out of budget too.
+		totalBytes += logFrameHeaderSize + payloadSize
 		if payloadSize <= 0 {
 			continue
 		}
 
 		readSize := int(min(payloadSize, int64(maxLogFrameSize)))
 		remaining := payloadSize - int64(readSize)
-		totalBytes += int64(readSize)
 
 		if readSize > cap(scratch) {
 			scratch = make([]byte, readSize)
