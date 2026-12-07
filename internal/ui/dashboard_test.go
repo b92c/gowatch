@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/b92c/gowatch/internal/alert"
 	"github.com/b92c/gowatch/internal/docker"
 	"github.com/b92c/gowatch/internal/filter"
 	"github.com/b92c/gowatch/pkg/metrics"
@@ -282,4 +283,47 @@ func TestLogsViewKeepsServiceNameAsText(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("logs view lines = %q, want %q", got, want)
 	}
+}
+
+// Table cells and dialogs read style tags too. A name that looks like one is
+// shown as it is written.
+func TestTablesAndPromptsKeepNamesAsText(t *testing.T) {
+	const tag = "[blue::u]"
+
+	t.Run("services table", func(t *testing.T) {
+		d := NewDashboard()
+		d.updateServicesTable(docker.Containers{C: []docker.Container{
+			{ID: "c1234567890abcdef", Service: tag + "web", State: tag + "running", Image: tag + "nginx"},
+		}})
+		for col, want := range []string{"web", "running", "nginx"} {
+			if got := d.servicesTable.GetCell(1, col).Text; got != tview.Escape(tag)+want {
+				t.Errorf("column %d = %q, want the tag escaped", col, got)
+			}
+		}
+	})
+
+	t.Run("alerts list", func(t *testing.T) {
+		d := NewDashboard()
+		d.updateAlertsModal([]alert.Alert{{ServiceName: tag + "db", Message: tag + "down", Status: alert.StatusFiring}})
+		for col, want := range map[int]string{2: "db", 3: "down"} {
+			if got := d.alertsModal.GetCell(1, col).Text; got != tview.Escape(tag)+want {
+				t.Errorf("column %d = %q, want the tag escaped", col, got)
+			}
+		}
+	})
+
+	t.Run("confirmation prompt", func(t *testing.T) {
+		mgr := newMockUIContainerManager()
+		mgr.confirmActions = true
+		d := newTestDashboard(t, Options{Manager: mgr})
+		d.managedContainers = []docker.ManagedContainer{{Host: "local", ID: "c1234567890abcdef", Service: "web[red]", State: "running"}}
+		d.renderContainersTable()
+
+		d.handleContainersModalInput(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone))
+
+		shot := drawDashboard(t, d, 160, 40)
+		if _, _, ok := shot.find("Stop container web[red] (local/"); !ok {
+			t.Errorf("the prompt does not show the name as written:\n%s", shot.text())
+		}
+	})
 }

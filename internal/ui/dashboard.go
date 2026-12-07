@@ -455,9 +455,9 @@ func (d *Dashboard) updateServicesTable(containers docker.Containers) {
 			text  string
 			color tcell.Color
 		}{
-			{serviceName, t.Text},
-			{c.State, stateColor},
-			{c.Image, t.Info},
+			{plainText(serviceName), t.Text},
+			{plainText(c.State), stateColor},
+			{plainText(c.Image), t.Info},
 			{cpuStr, t.Text},
 			{memStr, t.Text},
 			{netBytes, t.Text},
@@ -615,8 +615,8 @@ func (d *Dashboard) updateAlertsModal(alerts []alert.Alert) {
 		}{
 			{string(a.Status), statusColor},
 			{string(a.Severity), severityColor},
-			{a.ServiceName, t.Text},
-			{a.Message, t.Text},
+			{plainText(a.ServiceName), t.Text},
+			{plainText(a.Message), t.Text},
 			{valStr, t.Text},
 			{firedStr, t.Muted},
 		}
@@ -665,8 +665,9 @@ func serviceLabel(c docker.Container) string {
 }
 
 // plainText makes a value GoWatch does not control (a container label, a
-// span field) safe to write into a text view: tview would read "[...]" in it
-// as a style tag, and a line break would start a line of its own.
+// span field) safe to hand to tview as text, in a view, a table cell or a
+// dialog: tview would read "[...]" in it as a style tag, and a line break
+// would start a line of its own.
 func plainText(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

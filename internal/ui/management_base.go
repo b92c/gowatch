@@ -105,8 +105,9 @@ func (d *Dashboard) closeManagementDialog(restoreFocus tview.Primitive) {
 }
 
 func (d *Dashboard) showConfirmDialog(title, prompt string, restoreFocus tview.Primitive, onConfirm func()) {
+	// The prompt names a container or an image, whose name is not ours.
 	modal := tview.NewModal().
-		SetText(prompt).
+		SetText(plainText(prompt)).
 		AddButtons([]string{"Confirm", "Cancel"}).
 		SetDoneFunc(func(buttonIndex int, buttonLabel string) {
 			d.closeManagementDialog(restoreFocus)
