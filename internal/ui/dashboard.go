@@ -2,9 +2,11 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/b92c/gowatch/internal/alert"
 	"github.com/b92c/gowatch/internal/config"
@@ -563,7 +565,7 @@ func (d *Dashboard) updateResourcesView(host metrics.HostInfo, containers []dock
 			if len(tID) > 12 {
 				tID = tID[:12]
 			}
-			fmt.Fprintf(d.resourcesView, "  • "+accent+"%s[-] (%d spans, %v) [%s] %s%s", tID, len(tr.Spans), tr.Duration.Truncate(time.Millisecond), rootSvc, rootOp, errFlag)
+			fmt.Fprintf(d.resourcesView, "  • "+accent+"%s[-] (%d spans, %v) [%s] %s%s", plainText(tID), len(tr.Spans), tr.Duration.Truncate(time.Millisecond), plainText(rootSvc), plainText(rootOp), errFlag)
 		}
 	}
 }
@@ -662,6 +664,19 @@ func serviceLabel(c docker.Container) string {
 	return c.ID
 }
 
+// plainText makes a value GoWatch does not control (a container label, a
+// span field) safe to write into a text view: tview would read "[...]" in it
+// as a style tag, and a line break would start a line of its own.
+func plainText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	return tview.Escape(s)
+}
+
 // formatLogBadge returns the tag text of a level badge. tview reads the
 // bracketed level name ([INFO], [FATAL]...) as a color tag, so the name itself
 // is not drawn; the original dashboard behaved the same way and the dark theme
@@ -703,7 +718,7 @@ func (d *Dashboard) updateLogsView(containers docker.Containers) {
 		if badge != "" {
 			badge = badge + " "
 		}
-		fmt.Fprintf(d.logsView, "%s%s[-] %s[%s]%s[-]\n", accent, fl.Service, badge, color, tview.Escape(fl.Line))
+		fmt.Fprintf(d.logsView, "%s%s[-] %s[%s]%s[-]\n", accent, plainText(fl.Service), badge, color, tview.Escape(fl.Line))
 	}
 
 	if d.firstRender {

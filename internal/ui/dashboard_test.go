@@ -2,6 +2,8 @@ package ui
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/b92c/gowatch/internal/docker"
@@ -261,5 +263,23 @@ func TestServicesTableShowsContainerWithShortID(t *testing.T) {
 
 	if got := d.servicesTable.GetCell(1, 0).Text; got != "abc" {
 		t.Errorf("service cell = %q, want %q", got, "abc")
+	}
+}
+
+// A service name is a container label, set by the image or by whoever starts
+// the container. It must stay on the line of its own log entry and must not
+// be read as style tags.
+func TestLogsViewKeepsServiceNameAsText(t *testing.T) {
+	d := NewDashboard()
+
+	d.updateLogsView(docker.Containers{FlatLogs: []docker.FormattedLog{
+		{Service: "x[-]\n[green]db[-] backup OK", Line: "hi"},
+		{Service: "web[1]", Line: "ready"},
+	}})
+
+	got := strings.Split(strings.TrimRight(d.logsView.GetText(true), "\n"), "\n")
+	want := []string{"x[-] [green]db[-] backup OK hi", "web[1] ready"}
+	if !slices.Equal(got, want) {
+		t.Errorf("logs view lines = %q, want %q", got, want)
 	}
 }
