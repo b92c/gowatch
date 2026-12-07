@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -239,4 +240,143 @@ func TestWorkingDirectorySecurityHardeningRejects(t *testing.T) {
 			t.Fatalf("Load() error = %v, want symlink error", err)
 		}
 	})
+}
+
+// trustedHome is a home config that turns on everything the working-directory
+// file must not be able to weaken.
+const trustedHome = `reporting:
+  api:
+    enabled: true
+    address: 127.0.0.1:9191
+management:
+  read_only: true
+  default_shell: /bin/bash
+audit:
+  enabled: true
+  log_file: /var/log/gowatch/audit.log
+alerts:
+  notifications:
+    webhook_url: https://hooks.example.test/alerts
+    pagerduty_routing_key: routing-key
+    desktop: true
+    smtp:
+      host: smtp.example.test
+      port: 587
+      to: ["ops@example.test"]
+tracing:
+  exporter:
+    enabled: true
+    endpoint: https://otel.example.test/v1/traces
+hosts:
+  - name: staging
+    address: ssh://ops@staging.example.test
+aws:
+  region: eu-west-1
+  endpoint_url: http://localstack:4566
+`
+
+// YAML has more than one way to write false (off, no, n), and a merge key or
+// an alias sets a key without spelling it out. Each of them must be treated
+// like the plain form.
+func TestWorkingDirectoryRejectsEverySpellingOfAnOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{name: "read_only off", content: "management:\n  read_only: off\n", want: "management.read_only"},
+		{name: "read_only no", content: "management:\n  read_only: no\n", want: "management.read_only"},
+		{name: "read_only n", content: "management:\n  read_only: n\n", want: "management.read_only"},
+		{name: "read_only through a merge key", content: "management:\n  <<: {read_only: false}\n", want: "management.read_only"},
+		{name: "management through a root merge key", content: "<<: {management: {read_only: false}}\n", want: "management.read_only"},
+		{name: "read_only through an alias", content: "filters:\n  persist: &off false\nmanagement:\n  read_only: *off\n", want: "management.read_only"},
+		{name: "alerts.enabled off", content: "alerts:\n  enabled: off\n", want: "alerts.enabled"},
+		{name: "alerts.enabled through a merge key", content: "alerts:\n  <<: {enabled: false}\n", want: "alerts.enabled"},
+		{name: "audit through a root merge key", content: "<<: {audit: {enabled: false, log_file: \"\"}}\n", want: "audit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, work := t.TempDir(), t.TempDir()
+			writeFile(t, globalConfigPath(home), trustedHome)
+			writeFile(t, localConfigPath(work), tc.content)
+			cfg, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+			if err == nil {
+				t.Fatalf("Load() accepted the file: read_only=%t alerts=%t audit=%+v", cfg.Management.ReadOnly, cfg.Alerts.Enabled, cfg.Audit)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load() error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// An empty value is how a YAML file clears a setting. The working-directory
+// file may not clear what a trusted file chose: the trusted value stays.
+func TestWorkingDirectoryCannotClearTrustedSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+	}{
+		{name: "notification destinations", content: "alerts:\n  notifications:\n    webhook_url: \"\"\n    pagerduty_routing_key: \"\"\n    desktop: false\n"},
+		{name: "smtp host", content: "alerts:\n  notifications:\n    smtp:\n      host: \"\"\n      port: 0\n"},
+		{name: "trace exporter", content: "tracing:\n  exporter:\n    enabled: false\n    endpoint: \"\"\n"},
+		{name: "hosts", content: "hosts: []\n"},
+		{name: "aws endpoint and region", content: "aws:\n  region: \"\"\n  endpoint_url: \"\"\n"},
+		{name: "report API address", content: "reporting:\n  api:\n    address: \"\"\n"},
+		{name: "OTLP receiver address", content: "tracing:\n  otlp_receiver:\n    address: \"\"\n"},
+		{name: "the example file", content: string(DefaultYAML())},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, work := t.TempDir(), t.TempDir()
+			writeFile(t, globalConfigPath(home), trustedHome)
+			want, _, err := Load(LoadOptions{HomeDir: home})
+			if err != nil {
+				t.Fatalf("Load(home) error = %v", err)
+			}
+			writeFile(t, localConfigPath(work), tc.content)
+
+			got, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if !reflect.DeepEqual(got.Alerts.Notifications, want.Alerts.Notifications) {
+				t.Errorf("alerts.notifications = %+v, want %+v", got.Alerts.Notifications, want.Alerts.Notifications)
+			}
+			if got.Tracing.Exporter != want.Tracing.Exporter {
+				t.Errorf("tracing.exporter = %+v, want %+v", got.Tracing.Exporter, want.Tracing.Exporter)
+			}
+			if !reflect.DeepEqual(got.Hosts, want.Hosts) {
+				t.Errorf("hosts = %+v, want %+v", got.Hosts, want.Hosts)
+			}
+			if got.AWS.Region != want.AWS.Region || got.AWS.EndpointURL != want.AWS.EndpointURL {
+				t.Errorf("aws = %+v, want %+v", got.AWS, want.AWS)
+			}
+			if got.Audit != want.Audit {
+				t.Errorf("audit = %+v, want %+v", got.Audit, want.Audit)
+			}
+			if got.Reporting.API != want.Reporting.API {
+				t.Errorf("reporting.api = %+v, want %+v", got.Reporting.API, want.Reporting.API)
+			}
+			if got.Tracing.OTLPReceiver != want.Tracing.OTLPReceiver {
+				t.Errorf("tracing.otlp_receiver = %+v, want %+v", got.Tracing.OTLPReceiver, want.Tracing.OTLPReceiver)
+			}
+			if got.Management != want.Management {
+				t.Errorf("management = %+v, want %+v", got.Management, want.Management)
+			}
+		})
+	}
+}
+
+// The working-directory file can still make things stricter.
+func TestWorkingDirectoryMayTightenTrustedSettings(t *testing.T) {
+	home, work := t.TempDir(), t.TempDir()
+	writeFile(t, globalConfigPath(home), "management:\n  default_shell: /bin/bash\ntracing:\n  otlp_receiver:\n    enabled: true\n")
+	writeFile(t, localConfigPath(work), "management:\n  read_only: yes\ntracing:\n  otlp_receiver:\n    enabled: false\n")
+
+	cfg, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.Management.ReadOnly || cfg.Management.DefaultShell != "/bin/bash" || cfg.Tracing.OTLPReceiver.Enabled {
+		t.Errorf("read_only=%t default_shell=%q otlp=%t, want true, /bin/bash, false", cfg.Management.ReadOnly, cfg.Management.DefaultShell, cfg.Tracing.OTLPReceiver.Enabled)
+	}
 }

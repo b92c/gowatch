@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -130,6 +131,14 @@ func (c *Config) applyFile(src source) (bool, error) {
 		if err := errors.Join(probe.untrustedSettings(clean), checkUntrustedYAML(clean, data)); err != nil {
 			return true, err
 		}
+		trusted := *c
+		trusted.Hosts = slices.Clone(c.Hosts)
+		trusted.Alerts.Notifications.SMTP.To = slices.Clone(c.Alerts.Notifications.SMTP.To)
+		if err := decodeStrict(clean, data, c); err != nil {
+			return true, err
+		}
+		c.keepTrusted(trusted)
+		return true, nil
 	}
 	return true, decodeStrict(clean, data, c)
 }
