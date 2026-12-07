@@ -105,6 +105,10 @@ func checkUntrustedYAML(path string, data []byte) error {
 // (an empty string, an empty list, false), which must not win either.
 func (c *Config) keepTrusted(trusted Config) {
 	c.AWS.Region, c.AWS.EndpointURL = trusted.AWS.Region, trusted.AWS.EndpointURL
+	// aws.enabled: false is not handed back to auto-detection.
+	if strings.EqualFold(strings.TrimSpace(trusted.AWS.Enabled), awsEnabledFalse) {
+		c.AWS.Enabled = trusted.AWS.Enabled
+	}
 	c.Tracing.Exporter = trusted.Tracing.Exporter
 	c.Hosts = trusted.Hosts
 	c.Audit = trusted.Audit

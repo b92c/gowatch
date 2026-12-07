@@ -380,3 +380,23 @@ func TestWorkingDirectoryMayTightenTrustedSettings(t *testing.T) {
 		t.Errorf("read_only=%t default_shell=%q otlp=%t, want true, /bin/bash, false", cfg.Management.ReadOnly, cfg.Management.DefaultShell, cfg.Tracing.OTLPReceiver.Enabled)
 	}
 }
+
+// aws.enabled: false in a trusted file switches the AWS integration off. The
+// working-directory file may not hand the choice back to auto-detection.
+func TestWorkingDirectoryCannotReenableAWS(t *testing.T) {
+	for _, value := range []string{"auto", `""`} {
+		t.Run(value, func(t *testing.T) {
+			home, work := t.TempDir(), t.TempDir()
+			writeFile(t, globalConfigPath(home), "aws:\n  enabled: false\n")
+			writeFile(t, localConfigPath(work), "aws:\n  enabled: "+value+"\n")
+
+			cfg, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.AWS.Enabled != awsEnabledFalse {
+				t.Errorf("aws.enabled = %q, want %q", cfg.AWS.Enabled, awsEnabledFalse)
+			}
+		})
+	}
+}
