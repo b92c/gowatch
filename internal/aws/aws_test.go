@@ -2,8 +2,10 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -38,6 +40,11 @@ func TestAWSClientManager(t *testing.T) {
 func TestAWSCollectors(t *testing.T) {
 	ctx := context.Background()
 	mgr := NewAWSClientManager()
+	// Without a live setup the collectors answer with sample data. With one
+	// they would call AWS, which a test must never do.
+	if mgr.HasLiveConfig() {
+		t.Fatal("the host's AWS credentials or endpoint reached the test")
+	}
 
 	cw := NewCloudWatchCollector(mgr)
 	res := cw.CollectResource(ctx, "gowatch-logs")
@@ -66,7 +73,31 @@ func TestAWSCollectors(t *testing.T) {
 
 // awsEnvKeys are every variable the manager reads. Tests blank them all first
 // so the host environment cannot leak in.
-var awsEnvKeys = []string{"AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ENDPOINT_URL", "AWS_ACCESS_KEY_ID", "AWS_PROFILE"}
+var awsEnvKeys = []string{
+	"AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ENDPOINT_URL", "AWS_PROFILE",
+	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+}
+
+// TestMain keeps the host's AWS setup out of every test in the package. The
+// manager also reads ~/.aws/credentials, so on a machine that has one the
+// collectors would sign requests with it and send them to AWS.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "gowatch-aws-home")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	for _, key := range awsEnvKeys {
+		_ = os.Unsetenv(key)
+	}
+	// os.UserHomeDir reads HOME, or USERPROFILE on Windows.
+	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("USERPROFILE", home)
+
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
+}
 
 func boolPtr(v bool) *bool { return &v }
 
