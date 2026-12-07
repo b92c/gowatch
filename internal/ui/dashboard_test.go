@@ -250,3 +250,16 @@ func TestNewDashboardWithOptionsAppliesTheTheme(t *testing.T) {
 		t.Errorf("alerts modal border = %v, want %v", got, theme.StatusError)
 	}
 }
+
+// The container list comes from the Docker daemon GoWatch is pointed at. An
+// entry with no service label and an ID shorter than the usual 12 characters
+// must show up under that ID, not take the dashboard down.
+func TestServicesTableShowsContainerWithShortID(t *testing.T) {
+	d := NewDashboard()
+
+	d.updateServicesTable(docker.Containers{C: []docker.Container{{ID: "abc", State: "running"}}})
+
+	if got := d.servicesTable.GetCell(1, 0).Text; got != "abc" {
+		t.Errorf("service cell = %q, want %q", got, "abc")
+	}
+}

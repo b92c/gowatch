@@ -419,10 +419,7 @@ func (d *Dashboard) updateServicesTable(containers docker.Containers) {
 	}
 
 	for row, c := range containers.C {
-		serviceName := c.Service
-		if serviceName == "" {
-			serviceName = c.ID[:12]
-		}
+		serviceName := serviceLabel(c)
 
 		stateColor := t.StatusOK
 		if c.State != "running" {
