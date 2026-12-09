@@ -82,8 +82,15 @@ func renderSpanTree(b *strings.Builder, t Theme, tr trace.Trace) {
 	}
 
 	const barWidth = 20
+	// Span IDs come from whoever sent the trace: with a repeated ID a span can
+	// end up among its own children, so each span is rendered only once.
+	seen := make(map[*trace.Span]bool, len(tr.Spans))
 	var walk func(s *trace.Span, depth int)
 	walk = func(s *trace.Span, depth int) {
+		if seen[s] {
+			return
+		}
+		seen[s] = true
 		indent := strings.Repeat("  ", depth)
 		ratio := float64(s.Duration) / float64(totalDur)
 		if ratio < 0 {

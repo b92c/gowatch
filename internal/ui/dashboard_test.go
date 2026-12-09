@@ -2,8 +2,11 @@ package ui
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/b92c/gowatch/internal/alert"
 	"github.com/b92c/gowatch/internal/docker"
 	"github.com/b92c/gowatch/internal/filter"
 	"github.com/b92c/gowatch/pkg/metrics"
@@ -249,4 +252,78 @@ func TestNewDashboardWithOptionsAppliesTheTheme(t *testing.T) {
 	if got := dash.alertsModal.GetBorderColor(); got != theme.StatusError {
 		t.Errorf("alerts modal border = %v, want %v", got, theme.StatusError)
 	}
+}
+
+// The container list comes from the Docker daemon GoWatch is pointed at. An
+// entry with no service label and an ID shorter than the usual 12 characters
+// must show up under that ID, not take the dashboard down.
+func TestServicesTableShowsContainerWithShortID(t *testing.T) {
+	d := NewDashboard()
+
+	d.updateServicesTable(docker.Containers{C: []docker.Container{{ID: "abc", State: "running"}}})
+
+	if got := d.servicesTable.GetCell(1, 0).Text; got != "abc" {
+		t.Errorf("service cell = %q, want %q", got, "abc")
+	}
+}
+
+// A service name is a container label, set by the image or by whoever starts
+// the container. It must stay on the line of its own log entry and must not
+// be read as style tags.
+func TestLogsViewKeepsServiceNameAsText(t *testing.T) {
+	d := NewDashboard()
+
+	d.updateLogsView(docker.Containers{FlatLogs: []docker.FormattedLog{
+		{Service: "x[-]\n[green]db[-] backup OK", Line: "hi"},
+		{Service: "web[1]", Line: "ready"},
+	}})
+
+	got := strings.Split(strings.TrimRight(d.logsView.GetText(true), "\n"), "\n")
+	want := []string{"x[-] [green]db[-] backup OK hi", "web[1] ready"}
+	if !slices.Equal(got, want) {
+		t.Errorf("logs view lines = %q, want %q", got, want)
+	}
+}
+
+// Table cells and dialogs read style tags too. A name that looks like one is
+// shown as it is written.
+func TestTablesAndPromptsKeepNamesAsText(t *testing.T) {
+	const tag = "[blue::u]"
+
+	t.Run("services table", func(t *testing.T) {
+		d := NewDashboard()
+		d.updateServicesTable(docker.Containers{C: []docker.Container{
+			{ID: "c1234567890abcdef", Service: tag + "web", State: tag + "running", Image: tag + "nginx"},
+		}})
+		for col, want := range []string{"web", "running", "nginx"} {
+			if got := d.servicesTable.GetCell(1, col).Text; got != tview.Escape(tag)+want {
+				t.Errorf("column %d = %q, want the tag escaped", col, got)
+			}
+		}
+	})
+
+	t.Run("alerts list", func(t *testing.T) {
+		d := NewDashboard()
+		d.updateAlertsModal([]alert.Alert{{ServiceName: tag + "db", Message: tag + "down", Status: alert.StatusFiring}})
+		for col, want := range map[int]string{2: "db", 3: "down"} {
+			if got := d.alertsModal.GetCell(1, col).Text; got != tview.Escape(tag)+want {
+				t.Errorf("column %d = %q, want the tag escaped", col, got)
+			}
+		}
+	})
+
+	t.Run("confirmation prompt", func(t *testing.T) {
+		mgr := newMockUIContainerManager()
+		mgr.confirmActions = true
+		d := newTestDashboard(t, Options{Manager: mgr})
+		d.managedContainers = []docker.ManagedContainer{{Host: "local", ID: "c1234567890abcdef", Service: "web[red]", State: "running"}}
+		d.renderContainersTable()
+
+		d.handleContainersModalInput(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone))
+
+		shot := drawDashboard(t, d, 160, 40)
+		if _, _, ok := shot.find("Stop container web[red] (local/"); !ok {
+			t.Errorf("the prompt does not show the name as written:\n%s", shot.text())
+		}
+	})
 }

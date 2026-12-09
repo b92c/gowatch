@@ -78,11 +78,15 @@ func (c *Correlator) ProcessLogLine(service string, line string) *Span {
 	return span
 }
 
+// httpMethods are the request methods looked for in a log line, each followed
+// by the space that separates it from the path.
+var httpMethods = []string{"get ", "post ", "put ", "delete ", "patch ", "head ", "options "}
+
 func extractOperationName(line string) string {
-	upper := strings.ToUpper(line)
-	methods := []string{"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
-	for _, m := range methods {
-		if idx := strings.Index(upper, m+" "); idx != -1 {
+	for _, m := range httpMethods {
+		// The offset must come from line itself: upper-casing changes the byte
+		// length of some letters, so an offset into a copy can lie past its end.
+		if idx := indexASCIIFold(line, m); idx != -1 {
 			parts := strings.Fields(line[idx:])
 			if len(parts) >= 2 {
 				return parts[0] + " " + parts[1]
@@ -100,9 +104,15 @@ func hasTraceHint(line string) bool {
 }
 
 func containsASCIIFold(s, lowerSubstr string) bool {
+	return indexASCIIFold(s, lowerSubstr) != -1
+}
+
+// indexASCIIFold returns the byte offset in s of the first match of
+// lowerSubstr, ignoring the case of ASCII letters, or -1.
+func indexASCIIFold(s, lowerSubstr string) int {
 	n := len(lowerSubstr)
 	if len(s) < n {
-		return false
+		return -1
 	}
 	for i := 0; i <= len(s)-n; i++ {
 		match := true
@@ -117,8 +127,8 @@ func containsASCIIFold(s, lowerSubstr string) bool {
 			}
 		}
 		if match {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }

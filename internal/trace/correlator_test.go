@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,4 +105,40 @@ func BenchmarkProcessLogLine(b *testing.B) {
 			_ = c.ProcessLogLine("api", line)
 		}
 	})
+}
+
+// A log line is container output, so it must never take the collector down.
+// Upper-casing changes the byte length of some letters (ɐ is 2 bytes, Ɐ is 3),
+// so an offset found in an upper-cased copy can lie past the end of the line.
+func TestCorrelatorSurvivesCaseMappingThatChangesLength(t *testing.T) {
+	c := NewCorrelator(NewTraceStore())
+	line := strings.Repeat("ɐ", 40) + " GET /orders request_id=abc123"
+
+	span := c.ProcessLogLine("api", line)
+
+	if span == nil {
+		t.Fatal("expected a span for a line with a request ID")
+	}
+	if span.OperationName != "GET /orders" {
+		t.Errorf("OperationName = %q, want %q", span.OperationName, "GET /orders")
+	}
+}
+
+func TestExtractOperationName(t *testing.T) {
+	for _, tc := range []struct {
+		name, line, want string
+	}{
+		{name: "method and path", line: "INFO GET /api/v1/orders 200", want: "GET /api/v1/orders"},
+		{name: "method keeps its case", line: "info post /login", want: "post /login"},
+		{name: "method without a path", line: "request_id=1 GET ", want: "log_event"},
+		{name: "no method", line: "request_id=1 done", want: "log_event"},
+		{name: "letters that grow when upper-cased", line: strings.Repeat("ɐ", 64) + " DELETE /x", want: "DELETE /x"},
+		{name: "letters that shrink when upper-cased", line: strings.Repeat("ı", 64) + " PUT /y", want: "PUT /y"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractOperationName(tc.line); got != tc.want {
+				t.Errorf("extractOperationName() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

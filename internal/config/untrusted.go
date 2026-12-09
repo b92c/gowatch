@@ -64,49 +64,67 @@ func (c *Config) untrustedSettings(path string) error {
 	return errors.Join(errs...)
 }
 
-// checkUntrustedYAML inspects raw YAML nodes to catch explicit zero-value
-// overrides (e.g., management.read_only: false, alerts.enabled: false, or any
-// audit block) that would otherwise be indistinguishable in a zero-initialized struct.
+// explicitOverrides picks out the settings whose zero value is itself the
+// override (management.read_only: false, alerts.enabled: false, any audit
+// block): in a Config they look the same as a key the file leaves out.
+type explicitOverrides struct {
+	Audit      *yaml.Node `yaml:"audit"`
+	Management struct {
+		ReadOnly *bool `yaml:"read_only"`
+	} `yaml:"management"`
+	Alerts struct {
+		Enabled *bool `yaml:"enabled"`
+	} `yaml:"alerts"`
+}
+
+// checkUntrustedYAML rejects those overrides. It decodes the file the way the
+// loader does, so every spelling of false (off, no, n), a merge key and an
+// alias are all seen as the value they produce.
 func checkUntrustedYAML(path string, data []byte) error {
 	const advice = "move it to ~/.gowatch/config.yaml or pass the file with --config"
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil
+	var set explicitOverrides
+	if err := yaml.Unmarshal(data, &set); err != nil {
+		return decodeError(path, err)
 	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil
-	}
-	root := doc.Content[0]
 	var errs []error
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		key := root.Content[i].Value
-		val := root.Content[i+1]
-		switch key {
-		case "audit":
-			errs = append(errs, fmt.Errorf("%s: audit is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
-		case "management":
-			if ro := mappingValue(val, "read_only"); ro != nil && strings.EqualFold(ro.Value, "false") {
-				errs = append(errs, fmt.Errorf("%s: management.read_only: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
-			}
-		case "alerts":
-			if en := mappingValue(val, "enabled"); en != nil && strings.EqualFold(en.Value, "false") {
-				errs = append(errs, fmt.Errorf("%s: alerts.enabled: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
-			}
-		}
+	if set.Audit != nil {
+		errs = append(errs, fmt.Errorf("%s: audit is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if ro := set.Management.ReadOnly; ro != nil && !*ro {
+		errs = append(errs, fmt.Errorf("%s: management.read_only: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if en := set.Alerts.Enabled; en != nil && !*en {
+		errs = append(errs, fmt.Errorf("%s: alerts.enabled: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
 	}
 	return errors.Join(errs...)
 }
 
-func mappingValue(node *yaml.Node, targetKey string) *yaml.Node {
-	if node == nil || node.Kind != yaml.MappingNode {
-		return nil
+// keepTrusted puts the protected settings back as the trusted layers left
+// them. untrustedSettings has already rejected every value the
+// working-directory file set there, so what differs now is a value it cleared
+// (an empty string, an empty list, false), which must not win either.
+func (c *Config) keepTrusted(trusted Config) {
+	c.AWS.Region, c.AWS.EndpointURL = trusted.AWS.Region, trusted.AWS.EndpointURL
+	// aws.enabled: false is not handed back to auto-detection.
+	if strings.EqualFold(strings.TrimSpace(trusted.AWS.Enabled), awsEnabledFalse) {
+		c.AWS.Enabled = trusted.AWS.Enabled
 	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == targetKey {
-			return node.Content[i+1]
-		}
+	c.Tracing.Exporter = trusted.Tracing.Exporter
+	c.Hosts = trusted.Hosts
+	c.Audit = trusted.Audit
+	c.Alerts.Notifications = trusted.Alerts.Notifications
+	c.Alerts.Enabled = c.Alerts.Enabled || trusted.Alerts.Enabled
+	// A loopback listen address is allowed, an empty one is not a choice.
+	if c.Reporting.API.Address == "" {
+		c.Reporting.API.Address = trusted.Reporting.API.Address
 	}
-	return nil
+	if c.Tracing.OTLPReceiver.Address == "" {
+		c.Tracing.OTLPReceiver.Address = trusted.Tracing.OTLPReceiver.Address
+	}
+	// read_only: true is the one management setting the file may add.
+	readOnly := c.Management.ReadOnly || trusted.Management.ReadOnly
+	c.Management = trusted.Management
+	c.Management.ReadOnly = readOnly
 }
 
 // isLoopbackAddress reports whether a host:port address names only the local
