@@ -58,7 +58,9 @@ func (d *Dashboard) refreshManagedContainers() {
 		d.queueUI(func() {
 			if err != nil {
 				d.showStatusError(fmt.Sprintf("List containers failed: %v", err))
-				return
+				if len(containers) == 0 {
+					return
+				}
 			}
 			d.managedContainers = containers
 			d.renderContainersTable()

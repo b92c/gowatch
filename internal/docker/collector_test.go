@@ -575,3 +575,52 @@ func TestWatchContainersMultiHostPreservesRemoteHistory(t *testing.T) {
 		t.Errorf("len(remote.CPUHistory) = %d, want 2 (remote history must not be pruned by local list)", len(remote.CPUHistory))
 	}
 }
+
+func TestWatchContainersOfflineLocalWithRemoteHost(t *testing.T) {
+	saveSettings(t)
+
+	remoteID := uniqueID("remote-only")
+	forgetContainer(t, remoteID)
+
+	remoteSrv := startFakeDockerServer(t, fakeHostSpec{
+		ncpu:     4,
+		memTotal: 8 << 30,
+		containers: []container.Summary{{
+			ID:     remoteID,
+			Image:  "nginx:latest",
+			State:  "running",
+			Status: "Up",
+			Labels: map[string]string{"com.docker.compose.service": "web"},
+		}},
+	})
+
+	offlineLocal, err := client.New(client.WithHost("unix:///nonexistent-gowatch-local.sock"))
+	if err != nil {
+		t.Fatalf("client.New() error = %v", err)
+	}
+	defer func() { _ = offlineLocal.Close() }()
+
+	Configure(Options{
+		MaxConcurrency: 4,
+		Hosts:          []HostEndpoint{{Name: "vps", Address: remoteSrv.URL}},
+	})
+
+	got, err := WatchContainers(context.Background(), offlineLocal)
+	if err != nil {
+		t.Fatalf("WatchContainers() with offline local and healthy remote error = %v", err)
+	}
+	if len(got.C) != 1 || got.C[0].ID != remoteID || got.C[0].Service != "vps/web" {
+		t.Fatalf("WatchContainers() containers = %+v, want 1 remote container %q (vps/web)", got.C, remoteID)
+	}
+	if got.Host.CPUCount != 4 || got.Host.MemTotal != 8<<30 {
+		t.Errorf("WatchContainers() host = %+v, want CPUCount=4 MemTotal=%d", got.Host, int64(8<<30))
+	}
+
+	Configure(Options{
+		MaxConcurrency: 4,
+		Hosts:          []HostEndpoint{{Name: "vps", Address: "unix:///nonexistent-gowatch-remote.sock"}},
+	})
+	if _, err := WatchContainers(context.Background(), offlineLocal); err == nil {
+		t.Fatal("WatchContainers() with both local and remote unreachable = nil, want error")
+	}
+}

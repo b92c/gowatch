@@ -90,7 +90,9 @@ func (d *Dashboard) refreshImagesModal() {
 		d.queueUI(func() {
 			if err != nil {
 				d.showStatusError(fmt.Sprintf("Failed to list images: %v", err))
-				return
+				if len(images) == 0 {
+					return
+				}
 			}
 			d.managedImages = images
 			d.renderImagesTable()
