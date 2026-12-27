@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"runtime"
@@ -379,10 +380,14 @@ type Container struct {
 
 func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers, error) {
 	start := time.Now()
-	cntList, err := apiClient.ContainerList(ctx, client.ContainerListOptions{All: currentIncludeAllContainers()})
-	if err != nil {
-		audit.Global().RecordCollection(time.Since(start), err)
-		return Containers{}, err
+	mh := currentMultiHostManager()
+	cntList, localErr := apiClient.ContainerList(ctx, client.ContainerListOptions{All: currentIncludeAllContainers()})
+	if localErr != nil {
+		if mh == nil {
+			audit.Global().RecordCollection(time.Since(start), localErr)
+			return Containers{}, localErr
+		}
+		audit.Global().Debug("local_docker_collect", localErr.Error())
 	}
 
 	tailLines := currentLogTailLines()
@@ -394,77 +399,79 @@ func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers,
 	}
 	evalData := make([]alert.ContainerEvaluatorData, len(cntList.Items))
 
-	var (
-		totalMemAtomic atomic.Uint64
-		wg             sync.WaitGroup
-	)
-	sem := make(chan struct{}, maxConc)
+	if localErr == nil {
+		var (
+			totalMemAtomic atomic.Uint64
+			wg             sync.WaitGroup
+		)
+		sem := make(chan struct{}, maxConc)
 
-	for i, c := range cntList.Items {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(idx int, cnt container.Summary) {
-			defer func() {
-				<-sem
-				wg.Done()
-			}()
+		for i, c := range cntList.Items {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(idx int, cnt container.Summary) {
+				defer func() {
+					<-sem
+					wg.Done()
+				}()
 
-			var stat metrics.ContainerStats
-			if cnt.State != "exited" && cnt.State != "dead" {
-				stat = getContainerStats(ctx, apiClient, cnt.ID)
-				totalMemAtomic.Add(stat.MemUsage)
-			}
-			logs := getContainerLogsWithTail(ctx, apiClient, cnt.ID, tailLines)
+				var stat metrics.ContainerStats
+				if cnt.State != "exited" && cnt.State != "dead" {
+					stat = getContainerStats(ctx, apiClient, cnt.ID)
+					totalMemAtomic.Add(stat.MemUsage)
+				}
+				logs := getContainerLogsWithTail(ctx, apiClient, cnt.ID, tailLines)
 
-			var labels map[string]string
-			if len(cnt.Labels) > 0 {
-				labels = maps.Clone(cnt.Labels)
-			}
+				var labels map[string]string
+				if len(cnt.Labels) > 0 {
+					labels = maps.Clone(cnt.Labels)
+				}
 
-			containers.C[idx] = Container{
-				Labels: labels,
-				ID:     cnt.ID, Image: cnt.Image, Status: cnt.Status, State: string(cnt.State),
-				Command: cnt.Command, DependsOn: cnt.Labels["com.docker.compose.depends_on"],
-				Service:    cnt.Labels["com.docker.compose.service"],
-				SOVersion:  cnt.Labels["org.opencontainers.image.ref.name"] + " " + cnt.Labels["org.opencontainers.image.version"],
-				WorkingDir: cnt.Labels["com.docker.compose.project.working_dir"], ConfigFile: cnt.Labels["com.docker.compose.project.config_files"],
-				CreatedAt:      cnt.Created,
-				CPUPercent:     stat.CPUPercent,
-				MemUsage:       stat.MemUsage,
-				NetRxBytes:     stat.NetRxBytes,
-				NetTxBytes:     stat.NetTxBytes,
-				NetRxPackets:   stat.NetRxPackets,
-				NetTxPackets:   stat.NetTxPackets,
-				DiskReadBytes:  stat.DiskReadBytes,
-				DiskWriteBytes: stat.DiskWriteBytes,
-				DiskReadOps:    stat.DiskReadOps,
-				DiskWriteOps:   stat.DiskWriteOps,
-				PIDsCurrent:    stat.PIDsCurrent,
-				OOMEvents:      stat.OOMEvents,
-				CPUHistory:     stat.CPUHistory,
-				MemHistory:     stat.MemHistory,
-				Log:            logs,
-			}
+				containers.C[idx] = Container{
+					Labels: labels,
+					ID:     cnt.ID, Image: cnt.Image, Status: cnt.Status, State: string(cnt.State),
+					Command: cnt.Command, DependsOn: cnt.Labels["com.docker.compose.depends_on"],
+					Service:    cnt.Labels["com.docker.compose.service"],
+					SOVersion:  cnt.Labels["org.opencontainers.image.ref.name"] + " " + cnt.Labels["org.opencontainers.image.version"],
+					WorkingDir: cnt.Labels["com.docker.compose.project.working_dir"], ConfigFile: cnt.Labels["com.docker.compose.project.config_files"],
+					CreatedAt:      cnt.Created,
+					CPUPercent:     stat.CPUPercent,
+					MemUsage:       stat.MemUsage,
+					NetRxBytes:     stat.NetRxBytes,
+					NetTxBytes:     stat.NetTxBytes,
+					NetRxPackets:   stat.NetRxPackets,
+					NetTxPackets:   stat.NetTxPackets,
+					DiskReadBytes:  stat.DiskReadBytes,
+					DiskWriteBytes: stat.DiskWriteBytes,
+					DiskReadOps:    stat.DiskReadOps,
+					DiskWriteOps:   stat.DiskWriteOps,
+					PIDsCurrent:    stat.PIDsCurrent,
+					OOMEvents:      stat.OOMEvents,
+					CPUHistory:     stat.CPUHistory,
+					MemHistory:     stat.MemHistory,
+					Log:            logs,
+				}
 
-			evalData[idx] = alert.ContainerEvaluatorData{
-				ID:             cnt.ID,
-				Service:        cnt.Labels["com.docker.compose.service"],
-				State:          string(cnt.State),
-				Logs:           logs,
-				CPUPercent:     stat.CPUPercent,
-				MemUsage:       stat.MemUsage,
-				OOMEvents:      stat.OOMEvents,
-				DiskReadBytes:  stat.DiskReadBytes,
-				DiskWriteBytes: stat.DiskWriteBytes,
-			}
-		}(i, c)
+				evalData[idx] = alert.ContainerEvaluatorData{
+					ID:             cnt.ID,
+					Service:        cnt.Labels["com.docker.compose.service"],
+					State:          string(cnt.State),
+					Logs:           logs,
+					CPUPercent:     stat.CPUPercent,
+					MemUsage:       stat.MemUsage,
+					OOMEvents:      stat.OOMEvents,
+					DiskReadBytes:  stat.DiskReadBytes,
+					DiskWriteBytes: stat.DiskWriteBytes,
+				}
+			}(i, c)
+		}
+		wg.Wait()
+
+		containers.Host = getHostInfo(ctx, apiClient, totalMemAtomic.Load())
 	}
-	wg.Wait()
-
-	containers.Host = getHostInfo(ctx, apiClient, totalMemAtomic.Load())
 
 	var mhErr error
-	if mh := currentMultiHostManager(); mh != nil {
+	if mh != nil {
 		var extraC []Container
 		var extraEval []alert.ContainerEvaluatorData
 		var extraHost metrics.HostInfo
@@ -472,15 +479,22 @@ func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers,
 		if mhErr != nil {
 			audit.Global().Debug("multihost_collect", mhErr.Error())
 		}
+		if localErr != nil && mhErr != nil && len(extraC) == 0 {
+			combinedErr := errors.Join(localErr, mhErr)
+			audit.Global().RecordCollection(time.Since(start), combinedErr)
+			return Containers{}, combinedErr
+		}
 		if len(extraC) > 0 {
 			containers.C = append(containers.C, extraC...)
 			evalData = append(evalData, extraEval...)
+		}
+		if len(extraC) > 0 || mhErr == nil {
 			containers.Host.CPUCount += extraHost.CPUCount
 			containers.Host.MemTotal += extraHost.MemTotal
 			containers.Host.MemFree += extraHost.MemFree
 		}
 	}
-	if mhErr == nil {
+	if localErr == nil && mhErr == nil {
 		pruneStaleContainerIDs(containers.C)
 	}
 
