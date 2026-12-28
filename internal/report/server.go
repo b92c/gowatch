@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/b92c/gowatch/internal/audit"
 )
+
+// ErrBearerTokenRequired is returned by Start when configured to listen on a
+// non-loopback address without a bearer token.
+var ErrBearerTokenRequired = errors.New("non-loopback reporting API address requires a bearer token (set GOWATCH_REPORT_API_TOKEN)")
 
 // Server exposes Prometheus metrics, JSON snapshots, HTML reports, and audit logs over HTTP.
 type Server struct {
@@ -78,6 +83,10 @@ func (s *Server) Start() error {
 
 	if s.ln != nil {
 		return errors.New("report server already started")
+	}
+
+	if !isLoopbackBind(s.addr) && s.bearerToken == "" {
+		return fmt.Errorf("non-loopback address %q: %w", s.addr, ErrBearerTokenRequired)
 	}
 
 	ln, err := net.Listen("tcp", s.addr)
@@ -185,7 +194,7 @@ func isLoopbackBind(addr string) bool {
 	if err != nil {
 		return false
 	}
-	switch strings.ToLower(strings.TrimSpace(host)) {
+	switch strings.ToLower(host) {
 	case "127.0.0.1", "::1", "localhost":
 		return true
 	}

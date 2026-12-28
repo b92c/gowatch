@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -260,6 +261,15 @@ func isLoopbackBindAddr(addr string) bool {
 	return false
 }
 
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *OTLPReceiver) handleTraces(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
@@ -314,6 +324,29 @@ func (r *OTLPReceiver) handleTraces(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	totalSpans := 0
+	for _, rs := range payload.ResourceSpans {
+		for _, ss := range rs.ScopeSpans {
+			totalSpans += len(ss.Spans)
+			if totalSpans > MaxSpansPerRequest {
+				http.Error(w, "Too many spans in request", http.StatusBadRequest)
+				return
+			}
+			for _, s := range ss.Spans {
+				if len(s.TraceID) > MaxTraceIDLength ||
+					len(s.SpanID) > MaxSpanIDLength ||
+					len(s.ParentSpanID) > MaxSpanIDLength ||
+					hasControlChars(s.TraceID) ||
+					hasControlChars(s.SpanID) ||
+					hasControlChars(s.ParentSpanID) {
+					http.Error(w, "Invalid span ID field", http.StatusBadRequest)
+					return
+				}
+			}
+		}
+	}
+
+	now := time.Now()
 	for _, rs := range payload.ResourceSpans {
 		serviceName := "unknown"
 		for _, attr := range rs.Resource.Attributes {
@@ -322,14 +355,20 @@ func (r *OTLPReceiver) handleTraces(w http.ResponseWriter, req *http.Request) {
 				break
 			}
 		}
+		serviceName = truncateUTF8(serviceName, MaxServiceNameLength)
 
 		for _, ss := range rs.ScopeSpans {
 			for _, s := range ss.Spans {
-				startTime := time.Unix(0, s.StartTimeUnixNano)
-				endTime := time.Unix(0, s.EndTimeUnixNano)
-				duration := endTime.Sub(startTime)
-				if duration < 0 {
-					duration = 0
+				if s.TraceID == "" {
+					continue
+				}
+				startTime := now
+				var duration time.Duration
+				if s.StartTimeUnixNano > 0 {
+					startTime = time.Unix(0, s.StartTimeUnixNano)
+					if s.EndTimeUnixNano > s.StartTimeUnixNano {
+						duration = time.Duration(s.EndTimeUnixNano - s.StartTimeUnixNano)
+					}
 				}
 
 				span := &Span{
@@ -337,10 +376,10 @@ func (r *OTLPReceiver) handleTraces(w http.ResponseWriter, req *http.Request) {
 					SpanID:        s.SpanID,
 					ParentSpanID:  s.ParentSpanID,
 					ServiceName:   serviceName,
-					OperationName: s.Name,
+					OperationName: truncateUTF8(s.Name, MaxOperationNameLength),
 					StartTime:     startTime,
 					Duration:      duration,
-					StatusCode:    s.Status.Code,
+					StatusCode:    truncateUTF8(s.Status.Code, MaxStatusCodeLength),
 				}
 				r.store.AddSpan(span)
 			}

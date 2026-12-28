@@ -201,8 +201,70 @@ func lineNumber(n int) string {
 	return "line " + string([]byte{byte('0' + n/100), byte('0' + n/10%10), byte('0' + n%10)})
 }
 
+func TestLiveEmacsScrolling(t *testing.T) {
+	l := liveWithKeys(t, config.KeybindingsConfig{Preset: "emacs"})
+	l.update(logsOf(100))
+
+	visible := func(line string) bool { _, _, ok := l.shot().find(line); return ok }
+	if !visible("line 100") || visible("line 001") {
+		t.Fatalf("the logs should start at the newest line:\n%s", l.shot().text())
+	}
+
+	l.pressKey(tcell.KeyCtrlP)
+	l.pressKey(tcell.KeyCtrlP)
+	if visible("line 100") || !visible("line 099") {
+		t.Errorf("Ctrl+P should scroll up a line at a time:\n%s", l.shot().text())
+	}
+	l.pressKey(tcell.KeyCtrlN)
+	l.pressKey(tcell.KeyCtrlN)
+	if !visible("line 100") {
+		t.Errorf("Ctrl+N should scroll back down:\n%s", l.shot().text())
+	}
+
+	l.pressKey(tcell.KeyCtrlA)
+	if !visible("line 001") || visible("line 100") {
+		t.Errorf("Ctrl+A should go to the top:\n%s", l.shot().text())
+	}
+	l.pressKey(tcell.KeyCtrlF)
+	if visible("line 001") {
+		t.Errorf("Ctrl+F should page down:\n%s", l.shot().text())
+	}
+	l.pressKey(tcell.KeyCtrlB)
+	if !visible("line 001") {
+		t.Errorf("Ctrl+B should page back up:\n%s", l.shot().text())
+	}
+
+	// Ctrl+E is a non-native scroll_bottom key, so it resumes following new lines.
+	l.pressKey(tcell.KeyCtrlE)
+	if !visible("line 100") {
+		t.Fatalf("Ctrl+E should go to the bottom:\n%s", l.shot().text())
+	}
+	l.update(logsOf(110))
+	if !visible("line 110") {
+		t.Errorf("after Ctrl+E the logs should keep following new lines:\n%s", l.shot().text())
+	}
+
+	l.pressKey(tcell.KeyCtrlP)
+	l.pressKey(tcell.KeyCtrlP)
+	l.update(logsOf(120))
+	if visible("line 120") {
+		t.Errorf("an update pulled the view back down while the user was reading:\n%s", l.shot().text())
+	}
+	l.pressKey(tcell.KeyCtrlE)
+	if !visible("line 120") {
+		t.Errorf("Ctrl+E should resume following:\n%s", l.shot().text())
+	}
+
+	l.pressKey(tcell.KeyCtrlS)
+	l.do(func() {
+		if l.d.app.GetFocus() != l.d.searchField {
+			t.Errorf("Ctrl+S should focus the search field, focus is %T", l.d.app.GetFocus())
+		}
+	})
+}
+
 func TestLiveNativeScrollKeysStillWork(t *testing.T) {
-	for _, preset := range []string{"default", "vim"} {
+	for _, preset := range []string{"default", "vim", "emacs"} {
 		t.Run(preset, func(t *testing.T) {
 			l := liveWithKeys(t, config.KeybindingsConfig{Preset: preset})
 			l.update(logsOf(100))

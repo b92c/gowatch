@@ -81,17 +81,17 @@ func legacyGetServiceColor(serviceName string, containers docker.Containers) str
 func legacyFormatLogBadge(level metrics.LogLevel) string {
 	switch level {
 	case metrics.LogLevelFatal:
-		return "[white:red:b][FATAL][-]"
+		return "[white:red:b][FATAL[][-:-:-]"
 	case metrics.LogLevelError:
-		return "[red::b][ERROR][-]"
+		return "[red::b][ERROR[][-:-:-]"
 	case metrics.LogLevelWarn:
-		return "[yellow::b][WARN][-]"
+		return "[yellow::b][WARN[][-:-:-]"
 	case metrics.LogLevelInfo:
-		return "[green][INFO][-]"
+		return "[green][INFO[][-:-:-]"
 	case metrics.LogLevelDebug:
-		return "[darkgray][DEBUG][-]"
+		return "[darkgray][DEBUG[][-:-:-]"
 	case metrics.LogLevelTrace:
-		return "[darkgray][TRACE][-]"
+		return "[darkgray][TRACE[][-:-:-]"
 	default:
 		return ""
 	}
@@ -266,7 +266,7 @@ func TestDarkThemeLogLinesMatchTheOriginal(t *testing.T) {
 		if badge != "" {
 			badge += " "
 		}
-		fmt.Fprintf(&want, "[yellow]%s[-] %s[%s]%s[-]\n", fl.Service, badge, legacyGetServiceColor(fl.Service, containers), tview.Escape(fl.Line))
+		fmt.Fprintf(&want, "[yellow]%s[-] %s[%s]%s[-:-:-]\n", fl.Service, badge, legacyGetServiceColor(fl.Service, containers), tview.Escape(fl.Line))
 	}
 
 	d.updateLogsView(containers)
@@ -340,11 +340,11 @@ func TestDarkThemeTextsMatchTheOriginal(t *testing.T) {
 	if got := alertsModalTitle(theme, keymap); got != legacyAlertsTitle {
 		t.Errorf("alertsModalTitle():\n%q\nwant the original:\n%q", got, legacyAlertsTitle)
 	}
-	for _, msg := range []string{"Cannot connect to the Docker daemon", "100% broken [x]"} {
-		err := fmt.Errorf("%s", msg)
-		if got, want := daemonErrorText(theme, err), fmt.Sprintf(legacyDaemonErrorFormat, err.Error()); got != want {
-			t.Errorf("daemonErrorText(%q):\n%q\nwant the original:\n%q", msg, got, want)
-		}
+	if got, want := daemonErrorText(theme, fmt.Errorf("Cannot connect to the Docker daemon")), fmt.Sprintf(legacyDaemonErrorFormat, "Cannot connect to the Docker daemon"); got != want {
+		t.Errorf("daemonErrorText(plain):\n%q\nwant the original:\n%q", got, want)
+	}
+	if got, want := daemonErrorText(theme, fmt.Errorf("100%% broken [x]")), fmt.Sprintf(legacyDaemonErrorFormat, "100% broken [x[]"); got != want {
+		t.Errorf("daemonErrorText(escaped):\n%q\nwant:\n%q", got, want)
 	}
 }
 

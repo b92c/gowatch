@@ -20,9 +20,9 @@ func TestRunKeybindingErrorsStopStartup(t *testing.T) {
 		want    []string
 	}{
 		{
-			name:    "emacs is not a preset",
-			content: "keybindings:\n  preset: emacs\n",
-			want:    []string{"keybindings.preset", `"emacs"`, "default, vim"},
+			name:    "unknown preset",
+			content: "keybindings:\n  preset: nano\n",
+			want:    []string{"keybindings.preset", `"nano"`, "default, emacs, vim"},
 		},
 		{
 			name:    "unknown action",
@@ -61,7 +61,7 @@ func TestRunKeybindingErrorsStopStartup(t *testing.T) {
 		},
 		{
 			name:    "several problems are all reported",
-			content: "keybindings:\n  preset: emacs\n  bindings:\n    nope: [x]\n    quit: [ctrl+c]\n",
+			content: "keybindings:\n  preset: nano\n  bindings:\n    nope: [x]\n    quit: [ctrl+c]\n",
 			want:    []string{"keybindings.preset", "keybindings.bindings.nope", "keybindings.bindings.quit"},
 		},
 	}
@@ -100,10 +100,12 @@ func TestValidKeybindingsLoadIntoAKeymap(t *testing.T) {
 	}{
 		{"no keybindings", "refresh_interval: 2s\n"},
 		{"the default preset", "keybindings:\n  preset: default\n"},
+		{"the emacs preset", "keybindings:\n  preset: emacs\n"},
 		{"the vim preset", "keybindings:\n  preset: vim\n"},
 		{"an override", "keybindings:\n  bindings:\n    quit: [\"q\", \"x\"]\n"},
 		{"quoted special characters", "keybindings:\n  bindings:\n    help: [\"?\", \"#\"]\n    search: [\"/\", \",\", \"[\"]\n    docker_view: [\"{\", \":\"]\n"},
 		{"vim with an override", "keybindings:\n  preset: vim\n  bindings:\n    scroll_down: [\"j\", \"down\", \"ctrl+n\"]\n"},
+		{"emacs with an override", "keybindings:\n  preset: emacs\n  bindings:\n    search: [\"/\", \"ctrl+s\"]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -91,6 +91,15 @@ func TestDefaultYAML(t *testing.T) {
 			t.Error("DefaultYAML output changed between calls")
 		}
 	})
+
+	t.Run("documents presets and hardening policies", func(t *testing.T) {
+		text := string(out)
+		for _, want := range []string{"default", "vim", "emacs", "GOWATCH_REPORT_API_TOKEN", "tightening-only"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("DefaultYAML should mention %q", want)
+			}
+		}
+	})
 }
 
 // The generated example must stay usable: editing only a rule's threshold in

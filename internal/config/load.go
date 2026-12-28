@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,12 +129,13 @@ func (c *Config) applyFile(src source) (bool, error) {
 		if err := decodeStrict(clean, data, &probe); err != nil {
 			return true, err
 		}
-		if err := errors.Join(probe.untrustedSettings(clean), checkUntrustedYAML(clean, data)); err != nil {
+		if err := errors.Join(probe.untrustedSettings(clean, *c), checkUntrustedYAML(clean, data)); err != nil {
 			return true, err
 		}
 		trusted := *c
 		trusted.Hosts = slices.Clone(c.Hosts)
 		trusted.Alerts.Notifications.SMTP.To = slices.Clone(c.Alerts.Notifications.SMTP.To)
+		trusted.Alerts.RuleOverrides = maps.Clone(c.Alerts.RuleOverrides)
 		if err := decodeStrict(clean, data, c); err != nil {
 			return true, err
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -343,4 +344,149 @@ func TestPrintedDefaultConfigCoversThemeAndLayout(t *testing.T) {
 	if want := ui.BuiltinThemes()[config.DefaultThemeName]; !reflect.DeepEqual(got, want) {
 		t.Errorf("printed theme = %+v, want the built-in %s theme %+v", got, config.DefaultThemeName, want)
 	}
+}
+
+func TestRunReportingAPITokenValidation(t *testing.T) {
+	dir := t.TempDir()
+	tests := []struct {
+		name    string
+		address string
+		token   string
+	}{
+		{
+			name:    "non-loopback without token fails closed",
+			address: "0.0.0.0:9090",
+			token:   "",
+		},
+		{
+			name:    "non-loopback with whitespace-only token fails closed",
+			address: "0.0.0.0:9090",
+			token:   "   \t\n ",
+		},
+		{
+			name:    "wildcard port-only address without token fails closed",
+			address: ":9090",
+			token:   "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DOCKER_HOST", "")
+			t.Setenv("GOWATCH_REPORT_API_TOKEN", tt.token)
+
+			cfgPath := writeConfig(t, dir, "report.yaml", "reporting:\n  api:\n    enabled: true\n    address: "+tt.address+"\n")
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"--config", cfgPath}, &stdout, &stderr)
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1; stderr: %s", code, stderr.String())
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want empty", stdout.String())
+			}
+			for _, want := range []string{"reporting.api", "GOWATCH_REPORT_API_TOKEN"} {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("stderr %q does not contain %q", stderr.String(), want)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderUsage(t *testing.T) {
+	newFlagSet := func() *flag.FlagSet {
+		fs := flag.NewFlagSet("gowatch", flag.ContinueOnError)
+		fs.String("config", "", "path to a config file")
+		fs.String("theme", "", "color theme (dark, light, nord, solarized)")
+		fs.Bool("print-default-config", false, "print a commented example configuration and exit")
+		return fs
+	}
+
+	t.Run("plain output omits ANSI codes", func(t *testing.T) {
+		var buf bytes.Buffer
+		renderUsage(&buf, newFlagSet(), false)
+		out := buf.String()
+
+		for _, want := range []string{
+			"██████╗",
+			"USAGE",
+			"FLAGS",
+			"--config",
+			"--theme",
+			"--print-default-config",
+			"EXAMPLES",
+			"DOCS & SUPPORT",
+			"https://github.com/b92c/gowatch#readme",
+			"https://github.com/b92c/gowatch/issues",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("renderUsage(plain) missing %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "\x1b[") {
+			t.Errorf("renderUsage(plain) unexpectedly contains ANSI escapes:\n%q", out)
+		}
+	})
+
+	t.Run("colored output includes ANSI codes and resets", func(t *testing.T) {
+		var buf bytes.Buffer
+		renderUsage(&buf, newFlagSet(), true)
+		out := buf.String()
+
+		for _, want := range []string{
+			"\x1b[",
+			"\x1b[0m",
+			"--config",
+			"--theme",
+			"--print-default-config",
+			"https://github.com/b92c/gowatch#readme",
+			"https://github.com/b92c/gowatch/issues",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("renderUsage(color) missing %q:\n%q", want, out)
+			}
+		}
+	})
+}
+
+func TestSupportsColor(t *testing.T) {
+	t.Run("NO_COLOR disables color", func(t *testing.T) {
+		t.Setenv("NO_COLOR", "1")
+		t.Setenv("FORCE_COLOR", "1")
+		var buf bytes.Buffer
+		if supportsColor(&buf) {
+			t.Error("supportsColor() = true with NO_COLOR set, want false")
+		}
+	})
+
+	t.Run("TERM=dumb disables color", func(t *testing.T) {
+		t.Setenv("NO_COLOR", "")
+		t.Setenv("TERM", "dumb")
+		t.Setenv("FORCE_COLOR", "1")
+		var buf bytes.Buffer
+		if supportsColor(&buf) {
+			t.Error("supportsColor() = true with TERM=dumb, want false")
+		}
+	})
+
+	t.Run("FORCE_COLOR enables color", func(t *testing.T) {
+		t.Setenv("NO_COLOR", "")
+		t.Setenv("TERM", "xterm-256color")
+		t.Setenv("FORCE_COLOR", "1")
+		var buf bytes.Buffer
+		if !supportsColor(&buf) {
+			t.Error("supportsColor() = false with FORCE_COLOR=1, want true")
+		}
+	})
+
+	t.Run("non-terminal buffer disables color by default", func(t *testing.T) {
+		t.Setenv("NO_COLOR", "")
+		t.Setenv("TERM", "xterm-256color")
+		t.Setenv("FORCE_COLOR", "")
+		t.Setenv("CLICOLOR_FORCE", "")
+		var buf bytes.Buffer
+		if supportsColor(&buf) {
+			t.Error("supportsColor(bytes.Buffer) = true, want false")
+		}
+	})
 }

@@ -3,7 +3,9 @@ package report
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,6 +104,7 @@ func sampleSnapshot(now time.Time) Snapshot {
 		TotalAllocBytes:        128 * 1024 * 1024,
 		CollectionsTotal:       10,
 		CollectionErrorsTotal:  1,
+		AuditWriteErrorsTotal:  3,
 		NumGC:                  3,
 		Goroutines:             18,
 	}
@@ -296,6 +299,8 @@ func TestRenderPrometheusMetrics(t *testing.T) {
 		"gowatch_self_collections_total 10",
 		"# TYPE gowatch_self_collection_errors_total counter",
 		"gowatch_self_collection_errors_total 1",
+		"# TYPE gowatch_self_audit_write_errors_total counter",
+		"gowatch_self_audit_write_errors_total 3",
 	}
 
 	for _, s := range expectedSnippets {
@@ -482,5 +487,127 @@ func TestNewServerDefaultsToLoopback(t *testing.T) {
 	}
 	if got := NewServer("127.0.0.1:0").Addr(); got != "127.0.0.1:0" {
 		t.Errorf("NewServer(\"127.0.0.1:0\").Addr() = %q, want it unchanged", got)
+	}
+}
+
+func TestIsLoopbackBind(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		addr string
+		want bool
+	}{
+		{addr: "127.0.0.1:9090", want: true},
+		{addr: "[::1]:9090", want: true},
+		{addr: "localhost:9090", want: true},
+		{addr: "LOCALHOST:9090", want: true},
+		{addr: "", want: false},
+		{addr: ":9090", want: false},
+		{addr: "0.0.0.0:9090", want: false},
+		{addr: "[::]:9090", want: false},
+		{addr: "127.0.0.2:9090", want: false},
+		{addr: "192.168.1.10:9090", want: false},
+		{addr: "example.com:9090", want: false},
+		{addr: " 127.0.0.1:9090", want: false},
+	}
+
+	for _, tc := range cases {
+		if got := isLoopbackBind(tc.addr); got != tc.want {
+			t.Errorf("isLoopbackBind(%q) = %v, want %v", tc.addr, got, tc.want)
+		}
+	}
+}
+
+func TestServerStartNonLoopbackBearerTokenRequirement(t *testing.T) {
+	t.Parallel()
+
+	nonLoopbackAddrs := []string{
+		":0",
+		"0.0.0.0:0",
+		"[::]:0",
+		"127.0.0.2:0",
+		"192.168.1.10:0",
+		"example.com:0",
+	}
+
+	for _, addr := range nonLoopbackAddrs {
+		for _, tok := range []string{"", "   \t\n"} {
+			srv := NewServer(addr)
+			srv.SetBearerToken(tok)
+			err := srv.Start()
+			if !errors.Is(err, ErrBearerTokenRequired) {
+				t.Fatalf("Start(%q, token=%q) error = %v, want ErrBearerTokenRequired", addr, tok, err)
+			}
+			if got := srv.Addr(); got != addr {
+				t.Fatalf("Start(%q) mutated Addr to %q on failure", addr, got)
+			}
+		}
+	}
+
+	loopbackAddrs := []string{
+		"127.0.0.1:0",
+		"[::1]:0",
+		"localhost:0",
+		"LOCALHOST:0",
+	}
+	for _, addr := range loopbackAddrs {
+		srv := NewServer(addr)
+		err := srv.Start()
+		if err != nil {
+			if errors.Is(err, ErrBearerTokenRequired) {
+				t.Fatalf("loopback Start(%q) unexpectedly failed with ErrBearerTokenRequired", addr)
+			}
+			// Skip only if IPv6 loopback is unavailable on this host.
+			if strings.Contains(addr, "::1") {
+				continue
+			}
+			t.Fatalf("loopback Start(%q) failed: %v", addr, err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if stopErr := srv.Stop(ctx); stopErr != nil {
+			cancel()
+			t.Fatalf("Stop(%q): %v", addr, stopErr)
+		}
+		cancel()
+	}
+
+	// Non-loopback bind succeeds when a trimmed non-empty bearer token is configured.
+	srv := NewServer("0.0.0.0:0")
+	srv.SetBearerToken("  token-non-loopback  ")
+	if err := srv.Start(); err != nil {
+		t.Fatalf("non-loopback Start with token failed: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Stop(ctx)
+	}()
+
+	_, port, err := net.SplitHostPort(srv.Addr())
+	if err != nil {
+		t.Fatalf("SplitHostPort(%q): %v", srv.Addr(), err)
+	}
+	baseURL := "http://" + net.JoinHostPort("127.0.0.1", port)
+	client := &http.Client{Timeout: 2 * time.Second}
+	defer client.CloseIdleConnections()
+
+	resp, err := client.Get(baseURL + "/metrics")
+	if err != nil {
+		t.Fatalf("unauth GET: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, baseURL+"/metrics", nil)
+	req.Header.Set("Authorization", "Bearer token-non-loopback")
+	respAuth, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("auth GET: %v", err)
+	}
+	_ = respAuth.Body.Close()
+	if respAuth.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with trimmed token, got %d", respAuth.StatusCode)
 	}
 }

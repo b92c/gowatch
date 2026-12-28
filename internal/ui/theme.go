@@ -44,17 +44,13 @@ type Theme struct {
 	HelpKey   tcell.Color
 	HelpText  tcell.Color
 
-	// Log level badges. The badge text is not drawn today: tview reads [INFO],
-	// [WARN] and the like as color tags, as it did in the original dashboard,
-	// and showing the badges would change the default look. So only LogFatal has
-	// a visible effect, as the background of the rest of a FATAL line; the
-	// other roles are reserved for when the badges are shown.
-	LogFatal     tcell.Color // background set by the FATAL badge tag
-	LogFatalText tcell.Color // text of the FATAL badge; no visible effect yet
-	LogError     tcell.Color // no visible effect yet
-	LogWarn      tcell.Color // no visible effect yet
-	LogInfo      tcell.Color // no visible effect yet
-	LogDebug     tcell.Color // DEBUG and TRACE; no visible effect yet
+	// Log level badges rendered before log lines.
+	LogFatal     tcell.Color // background of the FATAL badge
+	LogFatalText tcell.Color // foreground of the FATAL badge
+	LogError     tcell.Color // foreground of the ERROR badge
+	LogWarn      tcell.Color // foreground of the WARN badge
+	LogInfo      tcell.Color // foreground of the INFO badge
+	LogDebug     tcell.Color // foreground of the DEBUG and TRACE badges
 
 	// Search field.
 	FieldBg   tcell.Color

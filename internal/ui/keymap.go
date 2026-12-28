@@ -362,6 +362,7 @@ func (km Keymap) firstKey(a Action) (KeyCombo, bool) {
 
 const (
 	presetDefault = "default"
+	presetEmacs   = "emacs"
 	presetVim     = "vim"
 )
 
@@ -405,9 +406,21 @@ var vimExtras = map[Action][]string{
 	ActionPageUp:       {"ctrl+u"},
 }
 
+// emacsExtras are the keys the emacs preset adds to the default preset.
+var emacsExtras = map[Action][]string{
+	ActionSearch:       {"ctrl+s"},
+	ActionScrollUp:     {"ctrl+p"},
+	ActionScrollDown:   {"ctrl+n"},
+	ActionPageUp:       {"ctrl+b"},
+	ActionPageDown:     {"ctrl+f"},
+	ActionScrollTop:    {"ctrl+a"},
+	ActionScrollBottom: {"ctrl+e"},
+}
+
 // presets are the built-in keymaps by name, parsed once.
 var presets = map[string]map[Action][]KeyCombo{
 	presetDefault: mustParseBindings(defaultPreset, nil),
+	presetEmacs:   mustParseBindings(defaultPreset, emacsExtras),
 	presetVim:     mustParseBindings(defaultPreset, vimExtras),
 }
 

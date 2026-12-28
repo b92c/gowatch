@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/b92c/gowatch/internal/alert"
+	"github.com/b92c/gowatch/internal/docker"
 	"github.com/b92c/gowatch/internal/trace"
+	"github.com/b92c/gowatch/pkg/metrics"
 	"github.com/gdamore/tcell/v2"
 )
 
@@ -56,7 +58,8 @@ func TestEveryThemeIsDrawnWithItsColors(t *testing.T) {
 				// Logs: the service name, then the text in the service's palette color.
 				{text: "web", rowOf: "listening", fg: theme.Accent, bg: theme.Background}, // the log line, not the table cell
 				{text: "listening", fg: shown(theme.ServicePalette[0]), bg: theme.Background},
-				{text: "disk full", fg: shown(theme.ServicePalette[1]), bgAny: true}, // a FATAL line leaves its badge background on
+				{text: "[FATAL]", rowOf: "disk full", fg: shown(theme.LogFatalText), bg: theme.LogFatal},
+				{text: "disk full", fg: shown(theme.ServicePalette[1]), bg: theme.Background},
 				// Help bar.
 				{text: "/", fg: theme.HelpKey, bg: theme.HelpBarBg},
 				{text: "Docker View", fg: theme.HelpText, bg: theme.HelpBarBg},
@@ -183,3 +186,52 @@ func TestThemeColorsReachTheModalAndTheErrorPage(t *testing.T) {
 type errTest string
 
 func (e errTest) Error() string { return string(e) }
+
+func TestFatalLogDoesNotLeakBackgroundOrBoldToFollowingLines(t *testing.T) {
+	containers := docker.Containers{
+		C: []docker.Container{
+			{ID: "svc0", Service: "svc0", State: "running"},
+			{ID: "svc1", Service: "svc1", State: "running"},
+			{ID: "svc2", Service: "svc2", State: "running"},
+			{ID: "svc3", Service: "svc3", State: "running"},
+			{ID: "svc4", Service: "svc4", State: "running"},
+			{ID: "svc5", Service: "svc5", State: "running"},
+		},
+		FlatLogs: []docker.FormattedLog{
+			{Service: "svc0", Line: "fatal boom", Level: metrics.LogLevelFatal},
+			{Service: "svc1", Line: "error msg", Level: metrics.LogLevelError},
+			{Service: "svc5", Line: "still readable after fatal", Level: metrics.LogLevelUnknown},
+		},
+	}
+
+	for name, theme := range BuiltinThemes() {
+		t.Run(name, func(t *testing.T) {
+			d := newTestDashboard(t, Options{Theme: &theme})
+			d.Update(containers)
+			shot := drawDashboard(t, d, 160, 40)
+
+			checkCell := func(text string, wantFG tcell.Color, wantBG tcell.Color, wantBold bool) {
+				t.Helper()
+				x, y, ok := shot.find(text)
+				if !ok {
+					t.Fatalf("%q not found on screen", text)
+				}
+				fg, bg, attrs := shot.cell(x, y).Style.Decompose()
+				if wantFG != tcell.ColorDefault && fg != wantFG {
+					t.Errorf("%q fg = %v, want %v", text, fg, wantFG)
+				}
+				if bg != wantBG {
+					t.Errorf("%q bg = %v, want %v", text, bg, wantBG)
+				}
+				if isBold := attrs&tcell.AttrBold != 0; isBold != wantBold {
+					t.Errorf("%q bold = %v, want %v", text, isBold, wantBold)
+				}
+			}
+
+			checkCell("[FATAL]", shown(theme.LogFatalText), theme.LogFatal, true)
+			checkCell("fatal boom", shown(theme.ServicePalette[0]), theme.Background, false)
+			checkCell("error msg", shown(theme.ServicePalette[1]), theme.Background, false)
+			checkCell("still readable after fatal", shown(theme.ServicePalette[5]), theme.Background, false)
+		})
+	}
+}

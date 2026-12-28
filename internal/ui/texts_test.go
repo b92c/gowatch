@@ -34,6 +34,12 @@ func TestHelpBarTextFollowsTheKeymap(t *testing.T) {
 		}
 	})
 
+	t.Run("emacs shows the same bar", func(t *testing.T) {
+		if got := bar(t, config.KeybindingsConfig{Preset: "emacs"}); got != legacyHelpBarWithHint {
+			t.Errorf("the emacs preset only adds keys behind the first ones, so the bar should not change:\n%q", got)
+		}
+	})
+
 	t.Run("remapped keys appear", func(t *testing.T) {
 		got := bar(t, config.KeybindingsConfig{Bindings: map[string][]string{
 			"quit":            {"x", "q"},
@@ -90,9 +96,11 @@ func TestErrorHelpBarTextFollowsTheKeymap(t *testing.T) {
 	if got := errorHelpBarText(theme, DefaultKeymap()); got != legacyErrorHelpBar {
 		t.Errorf("default error bar:\n%q\nwant the original:\n%q", got, legacyErrorHelpBar)
 	}
-	// vim keeps q as the first quit key.
-	if got := errorHelpBarText(theme, mustKeymap(t, config.KeybindingsConfig{Preset: "vim"})); got != legacyErrorHelpBar {
-		t.Errorf("vim error bar:\n%q\nwant the original:\n%q", got, legacyErrorHelpBar)
+	// vim and emacs keep q as the first quit key.
+	for _, preset := range []string{"vim", "emacs"} {
+		if got := errorHelpBarText(theme, mustKeymap(t, config.KeybindingsConfig{Preset: preset})); got != legacyErrorHelpBar {
+			t.Errorf("%s error bar:\n%q\nwant the original:\n%q", preset, got, legacyErrorHelpBar)
+		}
 	}
 
 	got := errorHelpBarText(theme, mustKeymap(t, config.KeybindingsConfig{Bindings: map[string][]string{"quit": {"x"}}}))

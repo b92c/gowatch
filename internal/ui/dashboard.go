@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,6 +47,8 @@ type Dashboard struct {
 	errorHelpBar           *tview.TextView
 	helpTable              *tview.Table
 	filterPersistPath      string
+	pendingStatusError     string
+	lastHostFailureKey     string
 	serviceOrder           []string
 	alertRowIDs            []string
 	managedContainers      []docker.ManagedContainer
@@ -60,6 +63,7 @@ type Dashboard struct {
 	messageDelay           time.Duration
 	messageMu              sync.Mutex
 	shownMu                sync.Mutex
+	started                atomic.Bool
 	stopped                atomic.Bool
 	visible                panelVisibility
 	userScrolling          bool
@@ -310,13 +314,14 @@ func (d *Dashboard) Update(containers docker.Containers) {
 	}
 	d.updateServicesTable(filtered)
 	if d.visible.resources {
-		d.updateResourcesView(filtered.Host, filtered.C, filtered.Traces, containers.Alerts)
+		d.updateResourcesViewWithHosts(filtered.Host, filtered.C, filtered.Traces, containers.Alerts, filtered.HostStatuses)
 	}
 	if d.visible.logs {
 		d.updateLogsView(filtered)
 	}
 	d.updateAlertsModal(containers.Alerts)
 	d.tracesModal.SetText(renderTracesText(d.theme, containers.Traces, containers.FlatLogs))
+	d.maybeNotifyHostFailures(filtered.HostStatuses)
 }
 
 func (d *Dashboard) SetupInputCapture() {
@@ -347,7 +352,7 @@ func (d *Dashboard) updateServicesTable(containers docker.Containers) {
 	d.servicesTable.Clear()
 
 	if d.awsViewMode {
-		d.servicesTable.SetTitle(fmt.Sprintf(" AWS Cloud Resources (%s) ", containers.AWS.Region))
+		d.servicesTable.SetTitle(fmt.Sprintf(" AWS Cloud Resources (%s) ", plainText(containers.AWS.Region)))
 		headers := []string{"Resource Name", "Type", "Region", "Status", "Metrics Summary", "Last Updated"}
 		for i, header := range headers {
 			cell := tview.NewTableCell(header).
@@ -363,7 +368,7 @@ func (d *Dashboard) updateServicesTable(containers docker.Containers) {
 			if !containers.AWS.Enabled {
 				statusText = "AWS integration disabled (set aws.enabled: true or AWS_* env vars)"
 			} else if containers.AWS.LastError != "" {
-				statusText = "AWS error: " + containers.AWS.LastError
+				statusText = "AWS error: " + plainText(containers.AWS.LastError)
 				statusColor = t.StatusError
 			}
 			d.servicesTable.SetCell(1, 0, tview.NewTableCell(statusText).SetTextColor(statusColor).SetAlign(tview.AlignLeft))
@@ -376,23 +381,17 @@ func (d *Dashboard) updateServicesTable(containers docker.Containers) {
 				statusColor = t.StatusWarn
 			}
 
-			metricsStr := ""
-			for k, v := range r.Metrics {
-				metricsStr += fmt.Sprintf("%s:%.1f ", k, v)
-			}
-			if metricsStr == "" {
-				metricsStr = "-"
-			}
+			metricsStr := formatAWSMetrics(r.Metrics)
 
 			cells := []struct {
 				text  string
 				color tcell.Color
 			}{
-				{r.Name, t.Text},
-				{r.Type, t.Info},
-				{r.Region, t.Muted},
-				{r.Status, statusColor},
-				{metricsStr, t.Text},
+				{plainText(r.Name), t.Text},
+				{plainText(r.Type), t.Info},
+				{plainText(r.Region), t.Muted},
+				{plainText(r.Status), statusColor},
+				{plainText(metricsStr), t.Text},
 				{r.LastUpdated.Format("15:04:05"), t.Muted},
 			}
 
@@ -406,7 +405,11 @@ func (d *Dashboard) updateServicesTable(containers docker.Containers) {
 		return
 	}
 
-	d.servicesTable.SetTitle(" Docker Services ")
+	if len(containers.HostStatuses) > 0 {
+		d.servicesTable.SetTitle(" Docker Services | " + formatHostStatusBar(t, containers.HostStatuses) + " ")
+	} else {
+		d.servicesTable.SetTitle(" Docker Services ")
+	}
 
 	headers := []string{"Service", "State", "Image", "CPU %", "Memory", "Net Rx/Tx", "Net Pkts", "Disk R/W", "Disk Ops", "PIDs", "OOM", "Logs"}
 	for i, header := range headers {
@@ -497,6 +500,10 @@ func formatBytes(value uint64) string {
 }
 
 func (d *Dashboard) updateResourcesView(host metrics.HostInfo, containers []docker.Container, traces []trace.Trace, alerts []alert.Alert) {
+	d.updateResourcesViewWithHosts(host, containers, traces, alerts, nil)
+}
+
+func (d *Dashboard) updateResourcesViewWithHosts(host metrics.HostInfo, containers []docker.Container, traces []trace.Trace, alerts []alert.Alert, hostStatuses []docker.HostStatus) {
 	th := d.theme
 	accent, key, muted := th.Tag(th.Accent), th.Tag(th.HelpKey), th.Tag(th.Muted)
 	okTag, warnTag, errTag := th.Tag(th.StatusOK), th.Tag(th.StatusWarn), th.Tag(th.StatusError)
@@ -568,6 +575,64 @@ func (d *Dashboard) updateResourcesView(host metrics.HostInfo, containers []dock
 			fmt.Fprintf(d.resourcesView, "  • "+accent+"%s[-] (%d spans, %v) [%s] %s%s", plainText(tID), len(tr.Spans), tr.Duration.Truncate(time.Millisecond), plainText(rootSvc), plainText(rootOp), errFlag)
 		}
 	}
+
+	if len(hostStatuses) > 0 {
+		fmt.Fprintf(d.resourcesView, "\n%sHosts:[-] %s", accent, formatHostStatusBar(th, hostStatuses))
+		for _, h := range hostStatuses {
+			if !h.Online && h.Error != "" {
+				fmt.Fprintf(d.resourcesView, "\n  %s%s offline:[-] %s%s[-]", errTag, plainText(h.Name), muted, plainText(truncateString(h.Error, 160)))
+			}
+		}
+	}
+}
+
+func formatAWSMetrics(m map[string]float64) string {
+	if len(m) == 0 {
+		return "-"
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s:%.1f", k, m[k]))
+	}
+	return strings.Join(parts, " ")
+}
+
+func formatHostStatusBar(t Theme, statuses []docker.HostStatus) string {
+	sep := t.Tag(t.Muted) + " | [-]"
+	textTag := t.Tag(t.Text)
+	okTag := t.Tag(t.StatusOK)
+	errTag := t.Tag(t.StatusError)
+
+	parts := make([]string, len(statuses))
+	for i, h := range statuses {
+		statusTag := errTag
+		word := "offline"
+		if h.Online {
+			statusTag = okTag
+			word = "online"
+		}
+		parts[i] = textTag + plainText(h.Name) + ": " + statusTag + word + "[-]"
+	}
+	return strings.Join(parts, sep)
+}
+
+func truncateString(s string, maxLen int) string {
+	if maxLen <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxLen {
+		return s
+	}
+	if maxLen <= 3 {
+		return string(runes[:maxLen])
+	}
+	return string(runes[:maxLen-3]) + "..."
 }
 
 func (d *Dashboard) updateAlertsModal(alerts []alert.Alert) {
@@ -678,25 +743,25 @@ func plainText(s string) string {
 	return tview.Escape(s)
 }
 
-// formatLogBadge returns the tag text of a level badge. tview reads the
-// bracketed level name ([INFO], [FATAL]...) as a color tag, so the name itself
-// is not drawn; the original dashboard behaved the same way and the dark theme
-// must keep these exact strings.
+// formatLogBadge returns the tag text of a level badge. The bracketed label is
+// escaped so tview renders it literally, and closed with [-:-:-] so
+// foreground, background, and attributes (such as bold) never leak into the
+// log message or subsequent lines.
 func (d *Dashboard) formatLogBadge(level metrics.LogLevel) string {
 	t := d.theme
 	switch level {
 	case metrics.LogLevelFatal:
-		return "[" + colorName(t.LogFatalText) + ":" + colorName(t.LogFatal) + ":b][FATAL][-]"
+		return "[" + colorName(t.LogFatalText) + ":" + colorName(t.LogFatal) + ":b]" + tview.Escape("[FATAL]") + "[-:-:-]"
 	case metrics.LogLevelError:
-		return "[" + colorName(t.LogError) + "::b][ERROR][-]"
+		return "[" + colorName(t.LogError) + "::b]" + tview.Escape("[ERROR]") + "[-:-:-]"
 	case metrics.LogLevelWarn:
-		return "[" + colorName(t.LogWarn) + "::b][WARN][-]"
+		return "[" + colorName(t.LogWarn) + "::b]" + tview.Escape("[WARN]") + "[-:-:-]"
 	case metrics.LogLevelInfo:
-		return t.Tag(t.LogInfo) + "[INFO][-]"
+		return t.Tag(t.LogInfo) + tview.Escape("[INFO]") + "[-:-:-]"
 	case metrics.LogLevelDebug:
-		return t.Tag(t.LogDebug) + "[DEBUG][-]"
+		return t.Tag(t.LogDebug) + tview.Escape("[DEBUG]") + "[-:-:-]"
 	case metrics.LogLevelTrace:
-		return t.Tag(t.LogDebug) + "[TRACE][-]"
+		return t.Tag(t.LogDebug) + tview.Escape("[TRACE]") + "[-:-:-]"
 	default:
 		return ""
 	}
@@ -719,7 +784,7 @@ func (d *Dashboard) updateLogsView(containers docker.Containers) {
 		if badge != "" {
 			badge = badge + " "
 		}
-		fmt.Fprintf(d.logsView, "%s%s[-] %s[%s]%s[-]\n", accent, plainText(fl.Service), badge, color, tview.Escape(fl.Line))
+		fmt.Fprintf(d.logsView, "%s%s[-] %s[%s]%s[-:-:-]\n", accent, plainText(fl.Service), badge, color, tview.Escape(fl.Line))
 	}
 
 	if d.firstRender {
@@ -735,17 +800,123 @@ func (d *Dashboard) updateLogsView(containers docker.Containers) {
 func (d *Dashboard) Run() error {
 	d.SetupInputCapture()
 	d.app.SetInputCapture(d.handleInput)
+	d.messageMu.Lock()
+	d.started.Store(true)
+	pending := d.pendingStatusError
+	d.pendingStatusError = ""
+	d.messageMu.Unlock()
+	if pending != "" {
+		d.showMessage(pending)
+	}
+	defer func() {
+		d.stopped.Store(true)
+		d.started.Store(false)
+	}()
 	return d.app.Run()
 }
 
 func (d *Dashboard) Stop() {
 	d.stopped.Store(true)
+	d.started.Store(false)
 	d.messageMu.Lock()
 	if d.messageTimer != nil {
 		d.messageTimer.Stop()
 	}
 	d.messageMu.Unlock()
 	d.app.Stop()
+}
+
+// ReportAuditError surfaces an audit log write failure on the status bar.
+func (d *Dashboard) ReportAuditError(err error) {
+	if d == nil || err == nil {
+		return
+	}
+	msg := d.theme.Tag(d.theme.StatusError) + plainText("Audit log write failed: "+err.Error()) + "[-]"
+	d.messageMu.Lock()
+	if d.stopped.Load() {
+		d.messageMu.Unlock()
+		return
+	}
+	canDispatch := d.started.Load() || d.queueUpdate != nil
+	if !canDispatch {
+		d.pendingStatusError = msg
+		d.messageMu.Unlock()
+		return
+	}
+	d.messageMu.Unlock()
+	go d.queueUI(func() { d.showMessage(msg) })
+}
+
+func (d *Dashboard) maybeNotifyHostFailures(statuses []docker.HostStatus) {
+	if len(statuses) == 0 {
+		d.messageMu.Lock()
+		d.lastHostFailureKey = ""
+		d.messageMu.Unlock()
+		return
+	}
+
+	var onlineCount int
+	var offline []docker.HostStatus
+	for _, h := range statuses {
+		if h.Online {
+			onlineCount++
+		} else {
+			offline = append(offline, h)
+		}
+	}
+
+	if len(offline) == 0 || onlineCount == 0 {
+		d.messageMu.Lock()
+		d.lastHostFailureKey = ""
+		d.messageMu.Unlock()
+		return
+	}
+
+	sigParts := make([]string, len(offline))
+	for i, h := range offline {
+		sigParts[i] = h.Name + "=" + h.Error
+	}
+	sig := strings.Join(sigParts, "\n")
+
+	var rawMsg string
+	if len(offline) == 1 {
+		h := offline[0]
+		if h.Error != "" {
+			rawMsg = fmt.Sprintf("Host offline (%s): %s", h.Name, truncateString(h.Error, 120))
+		} else {
+			rawMsg = fmt.Sprintf("Host offline (%s)", h.Name)
+		}
+	} else {
+		names := make([]string, len(offline))
+		for i, h := range offline {
+			names[i] = h.Name
+		}
+		rawMsg = fmt.Sprintf("Partial host failure (%d offline: %s)", len(offline), strings.Join(names, ", "))
+	}
+
+	formattedMsg := d.theme.Tag(d.theme.StatusError) + plainText(rawMsg) + "[-]"
+
+	d.messageMu.Lock()
+	if d.stopped.Load() {
+		d.messageMu.Unlock()
+		return
+	}
+	canDispatch := d.started.Load() || d.queueUpdate != nil
+	if !canDispatch {
+		d.pendingStatusError = formattedMsg
+		d.messageMu.Unlock()
+		return
+	}
+	if d.lastHostFailureKey == sig {
+		d.messageMu.Unlock()
+		return
+	}
+	d.lastHostFailureKey = sig
+	d.messageMu.Unlock()
+
+	go d.queueUI(func() {
+		d.showMessage(formattedMsg)
+	})
 }
 
 func (d *Dashboard) ShowDaemonError(err error) {

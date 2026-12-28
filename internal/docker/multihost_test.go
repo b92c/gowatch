@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/b92c/gowatch/pkg/metrics"
 	"github.com/moby/moby/api/types/container"
 )
 
@@ -266,5 +267,56 @@ func TestMultiHostManagerClientForAndHostNames(t *testing.T) {
 	}
 	if c, ok := mgr.ClientFor("missing"); ok || c != nil {
 		t.Errorf("ClientFor(missing) = (%v, %v), want nil, false", c, ok)
+	}
+}
+
+func TestMultiHostCollectFromHostsWithStatus(t *testing.T) {
+	saveSettings(t)
+
+	var nilMgr *MultiHostManager
+	c, e, info, statuses, err := nilMgr.CollectFromHostsWithStatus(context.Background())
+	if err != nil || len(c) != 0 || len(e) != 0 || info != (metrics.HostInfo{}) || statuses != nil {
+		t.Fatalf("nilMgr.CollectFromHostsWithStatus() = (%v, %v, %+v, %v, %v), want empty/nil", c, e, info, statuses, err)
+	}
+
+	onlineEmptySrv := startFakeDockerServer(t, fakeHostSpec{
+		ncpu:       2,
+		memTotal:   4 << 30,
+		containers: []container.Summary{},
+	})
+
+	endpoints := []HostEndpoint{
+		{Name: "alpha", Address: "unix:///nonexistent-gowatch-alpha.sock"},
+		{Name: "beta", Address: onlineEmptySrv.URL},
+		{Name: "gamma", Address: "unix:///nonexistent-gowatch-gamma.sock"},
+	}
+	mgr, err := NewMultiHostManager(endpoints, 2)
+	if err != nil {
+		t.Fatalf("NewMultiHostManager() error = %v", err)
+	}
+	t.Cleanup(func() { _ = mgr.Close() })
+
+	containers, _, hostInfo, statuses, err := mgr.CollectFromHostsWithStatus(context.Background())
+	if err == nil {
+		t.Fatal("CollectFromHostsWithStatus() error = nil, want partial failure error")
+	}
+	if len(containers) != 0 {
+		t.Fatalf("len(containers) = %d, want 0", len(containers))
+	}
+	if hostInfo.CPUCount != 2 || hostInfo.MemTotal != 4<<30 {
+		t.Errorf("hostInfo = %+v, want CPUCount=2 MemTotal=%d", hostInfo, int64(4<<30))
+	}
+	if len(statuses) != 3 {
+		t.Fatalf("len(statuses) = %d, want 3", len(statuses))
+	}
+
+	if statuses[0].Name != "alpha" || statuses[0].Online || statuses[0].Error == "" {
+		t.Errorf("statuses[0] = %+v, want offline alpha with error", statuses[0])
+	}
+	if statuses[1].Name != "beta" || !statuses[1].Online || statuses[1].Error != "" {
+		t.Errorf("statuses[1] = %+v, want online beta with empty error", statuses[1])
+	}
+	if statuses[2].Name != "gamma" || statuses[2].Online || statuses[2].Error == "" {
+		t.Errorf("statuses[2] = %+v, want offline gamma with error", statuses[2])
 	}
 }

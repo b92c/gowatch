@@ -125,7 +125,7 @@ func (d *Dashboard) showMessage(text string) {
 // goroutine of its own: the timer's goroutine never blocks, and after Stop
 // nothing is queued at all.
 func (d *Dashboard) messageTimerFired(seq uint64) bool {
-	if d.stopped.Load() {
+	if (!d.started.Load() && d.queueUpdate == nil) || d.stopped.Load() {
 		return false
 	}
 	queue := d.queueUpdate

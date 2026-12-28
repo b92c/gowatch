@@ -272,6 +272,13 @@ func TestValidateSecurityHardening(t *testing.T) {
 		{name: "invalid webhook scheme", yaml: "alerts:\n  notifications:\n    webhook_url: \"ftp://example.com/hook\"\n", want: "webhook_url"},
 		{name: "invalid smtp from", yaml: "alerts:\n  notifications:\n    smtp:\n      host: smtp.example.com\n      port: 587\n      from: \"not-an-email\"\n      to: [\"ops@example.com\"]\n", want: "smtp.from"},
 		{name: "oversized log pattern", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"" + strings.Repeat("a", 600) + "\"\n", want: "pattern must be at most"},
+		{name: "nested bounded repeat regex rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"(a{30}b{30}){20}\"\n", want: "complexity"},
+		{name: "triple nested repeat regex rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"((a{10}){10}){10}\"\n", want: "complexity"},
+		{name: "nested unbounded repeat regex with high min rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"((a{10,}){10,}){10,}\"\n", want: "complexity"},
+		{name: "excessive repeat count rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"(a{50}){50}\"\n", want: "invalid repeat count"},
+		{name: "deeply nested regex groups rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"" + strings.Repeat("(", 40) + "a" + strings.Repeat(")", 40) + "\"\n", want: "nesting depth"},
+		{name: "oversized compiled program rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"(ab|cd|ef|gh){120}\"\n", want: "too complex"},
+		{name: "invalid regex syntax rejected", yaml: "alerts:\n  rules:\n    log_pattern:\n      pattern: \"(unclosed\"\n", want: "not a valid regular expression"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -281,4 +288,21 @@ func TestValidateSecurityHardening(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("valid log patterns pass complexity validation", func(t *testing.T) {
+		for _, pat := range []string{
+			`panic|fatal error`,
+			`http [45]\d{2}`,
+			`^([a-z0-9-]+\.)+[a-z]{2,}$`,
+			`a{20,}`,
+			`(?:error|warn)\s+\d{1,4}ms`,
+		} {
+			cfg := Default()
+			p := pat
+			cfg.Alerts.RuleOverrides = RuleOverrides{"log_pattern": {Pattern: &p}}
+			if err := cfg.Validate(); err != nil {
+				t.Errorf("Validate(%q) error = %v, want nil", pat, err)
+			}
+		}
+	})
 }

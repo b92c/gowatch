@@ -339,13 +339,14 @@ func getHostInfo(ctx context.Context, apiClient *client.Client, totalMemUsed uin
 }
 
 type Containers struct {
-	C        []Container
-	Logs     []ContainerLog
-	FlatLogs []FormattedLog
-	Traces   []trace.Trace
-	Alerts   []alert.Alert
-	AWS      aws.AWSState
-	Host     metrics.HostInfo
+	C            []Container
+	Logs         []ContainerLog
+	FlatLogs     []FormattedLog
+	Traces       []trace.Trace
+	Alerts       []alert.Alert
+	HostStatuses []HostStatus
+	AWS          aws.AWSState
+	Host         metrics.HostInfo
 }
 
 type Container struct {
@@ -472,23 +473,48 @@ func WatchContainers(ctx context.Context, apiClient *client.Client) (Containers,
 
 	var mhErr error
 	if mh != nil {
-		var extraC []Container
-		var extraEval []alert.ContainerEvaluatorData
-		var extraHost metrics.HostInfo
-		extraC, extraEval, extraHost, mhErr = mh.CollectFromHosts(ctx)
+		var (
+			extraC         []Container
+			extraEval      []alert.ContainerEvaluatorData
+			extraHost      metrics.HostInfo
+			remoteStatuses []HostStatus
+		)
+		extraC, extraEval, extraHost, remoteStatuses, mhErr = mh.CollectFromHostsWithStatus(ctx)
 		if mhErr != nil {
 			audit.Global().Debug("multihost_collect", mhErr.Error())
 		}
-		if localErr != nil && mhErr != nil && len(extraC) == 0 {
+
+		anyRemoteOnline := false
+		for _, st := range remoteStatuses {
+			if st.Online {
+				anyRemoteOnline = true
+				break
+			}
+		}
+
+		if localErr != nil && !anyRemoteOnline {
 			combinedErr := errors.Join(localErr, mhErr)
 			audit.Global().RecordCollection(time.Since(start), combinedErr)
 			return Containers{}, combinedErr
 		}
+
+		if !slices.Contains(mh.HostNames(), localHostDisplayName) {
+			containers.HostStatuses = make([]HostStatus, 0, 1+len(remoteStatuses))
+			containers.HostStatuses = append(containers.HostStatuses, HostStatus{
+				Name:   localHostDisplayName,
+				Error:  errString(localErr),
+				Online: localErr == nil,
+			})
+			containers.HostStatuses = append(containers.HostStatuses, remoteStatuses...)
+		} else {
+			containers.HostStatuses = remoteStatuses
+		}
+
 		if len(extraC) > 0 {
 			containers.C = append(containers.C, extraC...)
 			evalData = append(evalData, extraEval...)
 		}
-		if len(extraC) > 0 || mhErr == nil {
+		if anyRemoteOnline {
 			containers.Host.CPUCount += extraHost.CPUCount
 			containers.Host.MemTotal += extraHost.MemTotal
 			containers.Host.MemFree += extraHost.MemFree

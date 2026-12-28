@@ -89,8 +89,10 @@ func (d *Dashboard) refreshImagesModal() {
 		images, err := d.manager.ListImages(ctx)
 		d.queueUI(func() {
 			if err != nil {
-				d.showStatusError(fmt.Sprintf("Failed to list images: %v", err))
-				if len(images) == 0 {
+				if len(images) > 0 {
+					d.showStatusError("Partial host failure (showing available hosts): " + err.Error())
+				} else {
+					d.showStatusError(fmt.Sprintf("Failed to list images: %v", err))
 					return
 				}
 			}

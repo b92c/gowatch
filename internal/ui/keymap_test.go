@@ -362,6 +362,56 @@ func TestVimPreset(t *testing.T) {
 	})
 }
 
+func TestEmacsPreset(t *testing.T) {
+	km, err := BuildKeymap(config.KeybindingsConfig{Preset: "emacs"})
+	if err != nil {
+		t.Fatalf("BuildKeymap(emacs) error = %v", err)
+	}
+	def := DefaultKeymap()
+
+	t.Run("adds ctrl+s ctrl+p ctrl+n ctrl+b ctrl+f ctrl+a ctrl+e", func(t *testing.T) {
+		tests := []struct {
+			event *tcell.EventKey
+			want  Action
+		}{
+			{keyEvent(tcell.KeyCtrlS), ActionSearch},
+			{keyEvent(tcell.KeyCtrlP), ActionScrollUp},
+			{keyEvent(tcell.KeyCtrlN), ActionScrollDown},
+			{keyEvent(tcell.KeyCtrlB), ActionPageUp},
+			{keyEvent(tcell.KeyCtrlF), ActionPageDown},
+			{keyEvent(tcell.KeyCtrlA), ActionScrollTop},
+			{keyEvent(tcell.KeyCtrlE), ActionScrollBottom},
+		}
+		for _, tt := range tests {
+			if got, ok := km.Lookup(tt.event); !ok || got != tt.want {
+				t.Errorf("emacs: %v %q = %q (bound %v), want %q", tt.event.Key(), tt.event.Rune(), got, ok, tt.want)
+			}
+			if _, ok := def.Lookup(tt.event); ok {
+				t.Errorf("the default preset binds %v %q, which only emacs should add", tt.event.Key(), tt.event.Rune())
+			}
+		}
+	})
+
+	t.Run("keeps every default key", func(t *testing.T) {
+		for k, action := range def.lookup {
+			if got, ok := km.lookup[k]; !ok || got != action {
+				t.Errorf("key %q = %q in emacs (bound %v), want the default's %q", k.String(), got, ok, action)
+			}
+		}
+	})
+
+	t.Run("adds nothing else and the first keys stay the default's", func(t *testing.T) {
+		if got, want := len(km.lookup), len(def.lookup)+7; got != want {
+			t.Errorf("emacs binds %d keys, want %d", got, want)
+		}
+		for _, action := range Actions() {
+			if km.Keys(action)[0] != def.Keys(action)[0] {
+				t.Errorf("%s: the first key is %v in emacs, %v in the default preset", action, km.Keys(action)[0], def.Keys(action)[0])
+			}
+		}
+	})
+}
+
 func TestPresetsBindEveryActionWithoutConflicts(t *testing.T) {
 	for _, name := range PresetNames() {
 		t.Run(name, func(t *testing.T) {
@@ -383,8 +433,8 @@ func TestPresetsBindEveryActionWithoutConflicts(t *testing.T) {
 			}
 		})
 	}
-	if got, want := PresetNames(), []string{"default", "vim"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("PresetNames() = %v, want %v (there is no emacs preset)", got, want)
+	if got, want := PresetNames(), []string{"default", "emacs", "vim"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PresetNames() = %v, want %v", got, want)
 	}
 }
 
@@ -470,6 +520,13 @@ func TestBuildKeymap(t *testing.T) {
 		}
 		if _, ok := km.Lookup(runeEvent('j')); !ok {
 			t.Error("j is not bound in the vim preset")
+		}
+		emacsKM, err := BuildKeymap(config.KeybindingsConfig{Preset: "  EMACS "})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if action, ok := emacsKM.Lookup(keyEvent(tcell.KeyCtrlP)); !ok || action != ActionScrollUp {
+			t.Errorf("ctrl+p = %q, %v in emacs preset, want scroll_up", action, ok)
 		}
 	})
 
@@ -574,9 +631,9 @@ func TestBuildKeymapErrors(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "emacs is not a preset",
-			cfg:  config.KeybindingsConfig{Preset: "emacs"},
-			want: []string{"keybindings.preset", `"emacs"`, "valid presets: default, vim"},
+			name: "unknown preset lists valid presets",
+			cfg:  config.KeybindingsConfig{Preset: "nano"},
+			want: []string{"keybindings.preset", `"nano"`, "valid presets: default, emacs, vim"},
 		},
 		{
 			name: "unknown action lists the valid ones",
@@ -639,6 +696,11 @@ func TestBuildKeymapErrors(t *testing.T) {
 			want: []string{`"j"`, `"quit" and "scroll_down"`},
 		},
 		{
+			name: "emacs keys clash with an override",
+			cfg:  config.KeybindingsConfig{Preset: "emacs", Bindings: map[string][]string{"quit": {"ctrl+n"}}},
+			want: []string{`"ctrl+n"`, `"quit" and "scroll_down"`},
+		},
+		{
 			name: "a scroll key given to another action",
 			cfg:  config.KeybindingsConfig{Bindings: map[string][]string{"quit": {"up"}}},
 			want: []string{"keybindings.bindings.quit", `"up"`, "handled by the panel with focus", `"scroll_up"`},
@@ -678,7 +740,7 @@ func TestBuildKeymapErrors(t *testing.T) {
 
 	t.Run("errors are reported together, in a fixed order", func(t *testing.T) {
 		cfg := config.KeybindingsConfig{
-			Preset: "emacs",
+			Preset: "nano",
 			Bindings: map[string][]string{
 				"zzz":    {"x"},
 				"quit":   {"ctrl+c"},

@@ -13,7 +13,8 @@ GoWatch is a lightweight, real-time monitoring tool **written in Go** for Docker
 - **Terminal UI Dashboard**: Beautiful, interactive terminal interface built with tcell and tview
 - **Zero Configuration**: Auto-detects running containers and requires no setup
 - **Themes and Layout**: Optional YAML config with four built-in color themes (dark, light, solarized, nord), per-color overrides and a configurable panel layout
-- **Keyboard Shortcuts**: Remappable keys, a `vim` preset and an interactive help page (press `?`)
+- **Keyboard Shortcuts**: Remappable keys, `vim` and `emacs` presets, and an interactive help page (press `?`)
+- **Multi-Host & SSH Monitoring**: Monitor local and remote Docker daemons over `unix://`, `tcp://`, `http(s)://`, or `ssh://` from `~/.gowatch/config.yaml` with per-host online/offline status
 - **Container & Resource Management**: Start, stop, restart, exec commands, attach an interactive shell, tune CPU/memory limits, inspect networks/volumes, and manage images & layers directly from dedicated modals (`Ctrl+K`, `Ctrl+V`, `Ctrl+G`)
 - **Development Focused**: Perfect for docker-compose environments and local microservice development
 - **Lightweight**: Minimal resource footprint, built in pure Go
@@ -176,9 +177,45 @@ Settings are layered, from lowest to highest priority:
 
 Each file only overrides the keys it sets; everything else keeps the value from the previous layer. Lists (such as `filters.status`) are replaced as a whole, while maps (such as `alerts.rules`) are merged by key. A file that does not exist is skipped. With `--config <file>`, only the built-in defaults and that file are used, and the file must exist.
 
-Because `./gowatch.yaml` may come from a repository you merely cloned, it is not allowed to set `aws.endpoint_url`, to set `tracing.otlp_receiver.enabled` to `true`, or to set a `tracing.otlp_receiver.address` other than `127.0.0.1`, `[::1]` or `localhost`: GoWatch refuses to start and tells you to move the setting to `~/.gowatch/config.yaml` or to pass the file with `--config`. (`tracing.otlp_receiver.enabled: false` is accepted.) It cannot clear such a setting either: an empty value, an empty list or `false` there leaves what `~/.gowatch/config.yaml` set in place. `~/.gowatch/config.yaml` and a `--config` file may set all of them.
+Because `./gowatch.yaml` may come from a repository you merely cloned, GoWatch rejects settings there that could open network listeners, redirect traffic, persist or leak state, or relax alert rules:
+
+- Disallowed in `./gowatch.yaml`: `aws.endpoint_url`, `aws.region`, `aws.enabled: true`, `tracing.otlp_receiver.enabled: true`, non-loopback `tracing.otlp_receiver.address`, `tracing.exporter`, `filters.persist: true`, `alerts.notifications` external destinations, `hosts`, `audit`, `reporting.api.enabled: true`, non-loopback `reporting.api.address`, and `management` options other than `read_only: true`. (`tracing.otlp_receiver.enabled: false` and `management.read_only: true` are accepted.)
+- **Alert rules tightening-only policy**: `./gowatch.yaml` may tighten thresholds/hits or upgrade severity (`warn` to `crit`), but cannot disable rules (`enabled: false`), raise `threshold`, `hysteresis`, or `consecutive_hits` above the trusted layers, downgrade `crit` to `warn`, or set/clear `pattern`.
+
+GoWatch refuses to start if `./gowatch.yaml` sets any disallowed option, and tells you to move it to `~/.gowatch/config.yaml` or pass `--config <file>`. Clearing a setting there (empty value, empty list, or `false`) also leaves what `~/.gowatch/config.yaml` set in place. `~/.gowatch/config.yaml` and `--config` files may set all options.
 
 Unknown keys, malformed YAML (including a second `---` document) and out-of-range values stop GoWatch at startup with a message on stderr (including the file and line for YAML problems), so a typo never goes unnoticed.
+
+### Remote Monitoring via SSH (Local Docker Off)
+
+When your local Docker daemon is stopped (or not installed) and you want to monitor containers on a remote server over SSH, configure `hosts` in `~/.gowatch/config.yaml` (remember: `hosts` is rejected in `./gowatch.yaml`):
+
+```yaml
+hosts:
+  - name: local
+    address: unix:///var/run/docker.sock
+  - name: vps
+    address: ssh://ops@vps.example.com
+```
+
+If you only want to monitor the remote host, omit the `local` entry. GoWatch invokes `ssh` with `BatchMode=yes` and `ConnectTimeout=10`, so interactive password prompts are disabled:
+
+1. Ensure key-based SSH authentication is loaded in `ssh-agent` (or configured without a passphrase prompt in `~/.ssh/config`).
+2. Verify `ssh ops@vps.example.com docker info` succeeds non-interactively before starting GoWatch.
+
+In multi-host mode:
+- Container names in the services table and logs are prefixed with `<host>/` (for example, `vps/web`).
+- The `Docker Services` header shows per-host reachability (for example, `local: offline | vps: online`), and the `System Resources` panel lists each host's status and any offline error.
+- As long as at least one configured host is online, GoWatch stays in the dashboard instead of switching to the full-screen Daemon Offline view, and displays a status bar notice if individual hosts fail.
+
+### Reporting HTTP API Authentication
+
+When `reporting.api.enabled` is `true` in `~/.gowatch/config.yaml` or `--config`, loopback addresses (`127.0.0.1`, `[::1]`, `localhost`) work with or without a token. Listening on any non-loopback address (such as `0.0.0.0:9090` or `:9090`) **requires** a non-empty bearer token in `GOWATCH_REPORT_API_TOKEN`; otherwise GoWatch fails closed at startup before binding the socket:
+
+```bash
+export GOWATCH_REPORT_API_TOKEN="your-secret-token"
+gowatch
+```
 
 ### Command-line flags
 
@@ -250,7 +287,7 @@ layout:                    # panels from top to bottom, see "Layout" below
     visible: true
 
 keybindings:               # keyboard shortcuts, see "Keybindings" below
-  preset: default          # default | vim
+  preset: default          # default | vim | emacs
   # bindings:              # replaces ALL the keys of an action
   #   quit: ["q", "x"]
   #   scroll_down: ["down", "j"]
@@ -297,46 +334,46 @@ The keys are the ones GoWatch has always had, plus `?` for the help page. `keybi
 
 ```yaml
 keybindings:
-  preset: vim              # default | vim
+  preset: vim              # default | vim | emacs
   bindings:
     quit: ["q", "x"]       # replaces ALL the keys of the action
     search: ["/"]          # with no "f", the help bar no longer offers a filter key
 ```
 
-| Action | What it does | `default` keys | `vim` keys |
-| --- | --- | --- | --- |
-| `help` | Show or hide the help page | `?` | `?` |
-| `quit` | Quit GoWatch | `q` | `q` |
-| `docker_view` | Show the Docker services | `d`, `D` | `d`, `D` |
-| `aws_view` | Show the AWS resources | `a`, `A` | `a`, `A` |
-| `toggle_stats_summary` | Show or hide CPU/memory min/max/avg | `i`, `I` | `i`, `I` |
-| `toggle_traces` | Show or hide the traces flamegraph | `t`, `T` | `t`, `T` |
-| `search` | Focus the search field (searches services and log text) | `/`, `f` | `/`, `f` |
-| `cycle_log_level` | Cycle the minimum log level | `l`, `L` | `l`, `L` |
-| `cycle_status` | Cycle the container status filter | `o`, `O` | `o`, `O` |
-| `export_logs` | Export the logs on screen to a JSON file in the current directory (not while the search field has the focus) | `e`, `E` | `e`, `E` |
-| `export_report` | Export HTML report and snapshot | `Ctrl+R` | `Ctrl+R` |
-| `clear_filter` | Clear all filters, including the ones from the config file (closes the alerts list first when it is open) | `Esc` | `Esc` |
-| `toggle_alerts` | Show or hide the alerts list | `w`, `W` | `w`, `W` |
-| `acknowledge_alert` | Acknowledge the selected alert | `y`, `Y` | `y`, `Y` |
-| `clear_resolved_alerts` | Clear the resolved alerts (works on every screen) | `c`, `C` | `c`, `C` |
-| `manage_containers` | Open container control, exec, shell and limits modal | `Ctrl+K` | `Ctrl+K` |
-| `toggle_resources` | Open Docker networks and volumes inspector | `Ctrl+V` | `Ctrl+V` |
-| `toggle_images` | Open Docker images and layer tracking modal | `Ctrl+G` | `Ctrl+G` |
-| `scroll_up` | Scroll up a line | `↑` | `↑`, `k` |
-| `scroll_down` | Scroll down a line | `↓` | `↓`, `j` |
-| `page_up` | Scroll up a page | `PgUp` | `PgUp`, `Ctrl+U` |
-| `page_down` | Scroll down a page | `PgDn` | `PgDn`, `Ctrl+D` |
-| `scroll_top` | Jump to the top | `Home` | `Home`, `g` |
-| `scroll_bottom` | Jump to the bottom | `End` | `End`, `G` |
+| Action | What it does | `default` keys | `vim` keys | `emacs` keys |
+| --- | --- | --- | --- | --- |
+| `help` | Show or hide the help page | `?` | `?` | `?` |
+| `quit` | Quit GoWatch | `q` | `q` | `q` |
+| `docker_view` | Show the Docker services | `d`, `D` | `d`, `D` | `d`, `D` |
+| `aws_view` | Show the AWS resources | `a`, `A` | `a`, `A` | `a`, `A` |
+| `toggle_stats_summary` | Show or hide CPU/memory min/max/avg | `i`, `I` | `i`, `I` | `i`, `I` |
+| `toggle_traces` | Show or hide the traces flamegraph | `t`, `T` | `t`, `T` | `t`, `T` |
+| `search` | Focus the search field (searches services and log text) | `/`, `f` | `/`, `f` | `/`, `f`, `Ctrl+S` |
+| `cycle_log_level` | Cycle the minimum log level | `l`, `L` | `l`, `L` | `l`, `L` |
+| `cycle_status` | Cycle the container status filter | `o`, `O` | `o`, `O` | `o`, `O` |
+| `export_logs` | Export the logs on screen to a JSON file in the current directory (not while the search field has the focus) | `e`, `E` | `e`, `E` | `e`, `E` |
+| `export_report` | Export HTML report and snapshot | `Ctrl+R` | `Ctrl+R` | `Ctrl+R` |
+| `clear_filter` | Clear all filters, including the ones from the config file (closes the alerts list first when it is open) | `Esc` | `Esc` | `Esc` |
+| `toggle_alerts` | Show or hide the alerts list | `w`, `W` | `w`, `W` | `w`, `W` |
+| `acknowledge_alert` | Acknowledge the selected alert | `y`, `Y` | `y`, `Y` | `y`, `Y` |
+| `clear_resolved_alerts` | Clear the resolved alerts (works on every screen) | `c`, `C` | `c`, `C` | `c`, `C` |
+| `manage_containers` | Open container control, exec, shell and limits modal | `Ctrl+K` | `Ctrl+K` | `Ctrl+K` |
+| `toggle_resources` | Open Docker networks and volumes inspector | `Ctrl+V` | `Ctrl+V` | `Ctrl+V` |
+| `toggle_images` | Open Docker images and layer tracking modal | `Ctrl+G` | `Ctrl+G` | `Ctrl+G` |
+| `scroll_up` | Scroll up a line | `↑` | `↑`, `k` | `↑`, `Ctrl+P` |
+| `scroll_down` | Scroll down a line | `↓` | `↓`, `j` | `↓`, `Ctrl+N` |
+| `page_up` | Scroll up a page | `PgUp` | `PgUp`, `Ctrl+U` | `PgUp`, `Ctrl+B` |
+| `page_down` | Scroll down a page | `PgDn` | `PgDn`, `Ctrl+D` | `PgDn`, `Ctrl+F` |
+| `scroll_top` | Jump to the top | `Home` | `Home`, `g` | `Home`, `Ctrl+A` |
+| `scroll_bottom` | Jump to the bottom | `End` | `End`, `G` | `End`, `Ctrl+E` |
 
-The `vim` preset is the `default` preset plus `j`, `k`, `g`, `G`, `Ctrl+D` and `Ctrl+U`. `Ctrl+D` and `Ctrl+U` move a whole page, the height of the logs panel, not half a page as in vim. There is no `emacs` preset. The AWS view (`aws_view`) has no data yet: see the AWS limitation under Options.
+The `vim` preset is the `default` preset plus `j`, `k`, `g`, `G`, `Ctrl+D` and `Ctrl+U`. `Ctrl+D` and `Ctrl+U` move a whole page, the height of the logs panel, not half a page as in vim. The `emacs` preset is the `default` preset plus `Ctrl+S` (focus search), `Ctrl+P` (scroll up), `Ctrl+N` (scroll down), `Ctrl+B` (page up), `Ctrl+F` (page down), `Ctrl+A` (scroll top), and `Ctrl+E` (scroll bottom). In `emacs`, `Ctrl+B` and `Ctrl+F` use the focused panel's page scroll, and `Ctrl+E` is a non-native `scroll_bottom` key that makes the logs follow the newest line again (like `G` in `vim`). The AWS view (`aws_view`) has no data yet: see the AWS limitation under Options.
 
 **Keys.** A key is a single character (`q`, `/`, `?`, `G`; upper and lower case are different keys, so `l` and `L` are listed separately), `ctrl+<letter>` (`ctrl+d`), `space`, or one of `esc` (or `escape`), `enter`, `tab`, `up`, `down`, `pgup`, `pgdn`, `home` and `end`. The names are case-insensitive. Quote the keys in YAML, because characters such as `?`, `#`, `,` and `[` mean something to it: `["?", "#"]`. Action names are written in lower case with underscores (`Quit` also works).
 
 **Rules.** An override replaces all the keys of its action, so listing `quit: ["x"]` makes `q` stop quitting; actions you leave out keep the keys of the preset. Each action needs at least one key, a key can run only one action and a key cannot be repeated within an action. To swap the keys of two actions, override both of them. Any problem (an unknown preset, action or key, a clash, `ctrl+c`...) stops GoWatch at startup with a message that lists the valid choices. The rules are checked together, so the message shows every problem at once.
 
-**Keys that cannot be rebound.** `Ctrl+C` always quits GoWatch, wherever you are, and cannot be bound to an action. `ctrl+h`, `ctrl+i` and `ctrl+m` are not accepted either: a terminal sends the same bytes as for Backspace, Tab and Enter, so GoWatch could not tell them apart (use `tab` and `enter`). The arrow keys, `PgUp`, `PgDn`, `Home` and `End` (and `Ctrl+F` and `Ctrl+B`) are handled by the panel with focus, which scrolls with them in every keymap. They are listed in the scroll actions for the help page and the help bar, and can only be bound to the scroll action that matches what they do (`up` to `scroll_up`, and so on). The native keys scroll whichever panel has the focus (the logs, unless the alerts list or the help page is open). The other keys of the scroll actions, such as `j` and `k` in the `vim` preset, scroll the logs, or the alerts list when it is open, or the help page when that is open. Scrolling the logs with the arrow keys, `PgUp`, `PgDn`, `Home` or `End` (`End` included) stops them from following new lines; only a `scroll_bottom` key that is not one of those (`G` in the `vim` preset) makes them follow the newest line again.
+**Keys that cannot be rebound.** `Ctrl+C` always quits GoWatch, wherever you are, and cannot be bound to an action. `ctrl+h`, `ctrl+i` and `ctrl+m` are not accepted either: a terminal sends the same bytes as for Backspace, Tab and Enter, so GoWatch could not tell them apart (use `tab` and `enter`). The arrow keys, `PgUp`, `PgDn`, `Home` and `End` (and `Ctrl+F` and `Ctrl+B`) are handled by the panel with focus, which scrolls with them in every keymap. They are listed in the scroll actions for the help page and the help bar, and can only be bound to the scroll action that matches what they do (`up` to `scroll_up`, and so on). The native keys scroll whichever panel has the focus (the logs, unless the alerts list or the help page is open). The other keys of the scroll actions, such as `j` and `k` in the `vim` preset or `Ctrl+P` and `Ctrl+N` in the `emacs` preset, scroll the logs, or the alerts list when it is open, or the help page when that is open. Scrolling the logs with the arrow keys, `PgUp`, `PgDn`, `Home` or `End` (`End` included) stops them from following new lines; only a `scroll_bottom` key that is not one of those (`G` in `vim`, `Ctrl+E` in `emacs`) makes them follow the newest line again.
 
 **Search field.** While the search field has the focus, every key is typed into it, `?` and the bound letters included.
 

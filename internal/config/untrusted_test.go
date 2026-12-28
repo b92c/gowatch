@@ -400,3 +400,205 @@ func TestWorkingDirectoryCannotReenableAWS(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkingDirectoryAlertRulePolicy(t *testing.T) {
+	const (
+		hint1 = "~/.gowatch/config.yaml"
+		hint2 = "--config"
+	)
+
+	t.Run("rejects relaxing or disabling rules and any pattern", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			home    string
+			work    string
+			wantErr []string
+		}{
+			{
+				name:    "disable rule with false",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      enabled: false\n",
+				wantErr: []string{"alerts.rules.high_cpu.enabled: false", hint1, hint2},
+			},
+			{
+				name:    "disable rule case-insensitive ID with off",
+				work:    "alerts:\n  rules:\n    HIGH_CPU:\n      enabled: off\n",
+				wantErr: []string{"alerts.rules.high_cpu.enabled: false"},
+			},
+			{
+				name:    "disable rule with no",
+				work:    "alerts:\n  rules:\n    high_mem:\n      enabled: no\n",
+				wantErr: []string{"alerts.rules.high_mem.enabled: false"},
+			},
+			{
+				name:    "disable rule with n",
+				work:    "alerts:\n  rules:\n    high_mem:\n      enabled: n\n",
+				wantErr: []string{"alerts.rules.high_mem.enabled: false"},
+			},
+			{
+				name:    "disable rule through alias",
+				work:    "filters:\n  persist: &off false\nalerts:\n  rules:\n    high_cpu:\n      enabled: *off\n",
+				wantErr: []string{"alerts.rules.high_cpu.enabled: false"},
+			},
+			{
+				name:    "disable rule through rule merge key",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      <<: {enabled: false}\n",
+				wantErr: []string{"alerts.rules.high_cpu.enabled: false"},
+			},
+			{
+				name:    "disable rule through rules map merge key",
+				work:    "alerts:\n  rules:\n    <<: {high_cpu: {enabled: false}}\n",
+				wantErr: []string{"alerts.rules.high_cpu.enabled: false"},
+			},
+			{
+				name:    "disable rule through root merge key",
+				work:    "<<: {alerts: {rules: {high_cpu: {enabled: false}}}}\n",
+				wantErr: []string{"alerts.rules.high_cpu.enabled: false"},
+			},
+			{
+				name:    "raise threshold above default",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      threshold: 95\n",
+				wantErr: []string{"alerts.rules.high_cpu.threshold", hint1, hint2},
+			},
+			{
+				name:    "raise threshold above tightened home config",
+				home:    "alerts:\n  rules:\n    high_cpu:\n      threshold: 60\n",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      threshold: 70\n",
+				wantErr: []string{"alerts.rules.high_cpu.threshold", "70", "60"},
+			},
+			{
+				name:    "raise hysteresis above default",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      hysteresis: 80\n",
+				wantErr: []string{"alerts.rules.high_cpu.hysteresis", hint1},
+			},
+			{
+				name:    "raise hysteresis above home tightened threshold",
+				home:    "alerts:\n  rules:\n    high_cpu:\n      threshold: 60\n",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      hysteresis: 65\n",
+				wantErr: []string{"alerts.rules.high_cpu.hysteresis", "65", "60"},
+			},
+			{
+				name:    "raise consecutive_hits above default",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      consecutive_hits: 5\n",
+				wantErr: []string{"alerts.rules.high_cpu.consecutive_hits", hint1},
+			},
+			{
+				name:    "raise consecutive_hits above tightened home config",
+				home:    "alerts:\n  rules:\n    high_cpu:\n      consecutive_hits: 2\n",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      consecutive_hits: 3\n",
+				wantErr: []string{"alerts.rules.high_cpu.consecutive_hits", "3", "2"},
+			},
+			{
+				name:    "downgrade built-in crit to warn",
+				work:    "alerts:\n  rules:\n    high_mem:\n      severity: warn\n",
+				wantErr: []string{"alerts.rules.high_mem.severity", "crit", "warn"},
+			},
+			{
+				name:    "downgrade home crit to warn",
+				home:    "alerts:\n  rules:\n    high_cpu:\n      severity: crit\n",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      severity: warn\n",
+				wantErr: []string{"alerts.rules.high_cpu.severity", "crit", "warn"},
+			},
+			{
+				name:    "set non-empty log pattern",
+				work:    "alerts:\n  rules:\n    log_pattern:\n      pattern: \"fatal|panic\"\n",
+				wantErr: []string{"alerts.rules.log_pattern.pattern", hint1, hint2},
+			},
+			{
+				name:    "explicit empty log pattern cannot clear trusted pattern",
+				home:    "alerts:\n  rules:\n    log_pattern:\n      pattern: \"FATAL\"\n",
+				work:    "alerts:\n  rules:\n    log_pattern:\n      pattern: \"\"\n",
+				wantErr: []string{"alerts.rules.log_pattern.pattern"},
+			},
+			{
+				name:    "pattern via merge key rejected",
+				work:    "alerts:\n  rules:\n    log_pattern:\n      <<: {pattern: \"\"}\n",
+				wantErr: []string{"alerts.rules.log_pattern.pattern"},
+			},
+			{
+				name:    "relaxation rejected even when home sets alerts.enabled false",
+				home:    "alerts:\n  enabled: false\n  rules:\n    high_cpu:\n      threshold: 50\n",
+				work:    "alerts:\n  rules:\n    high_cpu:\n      threshold: 60\n",
+				wantErr: []string{"alerts.rules.high_cpu.threshold", "60", "50"},
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				home, work := t.TempDir(), t.TempDir()
+				if tt.home != "" {
+					writeFile(t, globalConfigPath(home), tt.home)
+				}
+				writeFile(t, localConfigPath(work), tt.work)
+				_, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+				if err == nil {
+					t.Fatalf("Load() succeeded, want error containing %v", tt.wantErr)
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q does not contain %q", err, want)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("allows tightening and preserves trusted rule overrides", func(t *testing.T) {
+		home, work := t.TempDir(), t.TempDir()
+		writeFile(t, globalConfigPath(home), `
+alerts:
+  rules:
+    high_cpu:
+      threshold: 80
+      hysteresis: 70
+    log_pattern:
+      pattern: "FATAL|PANIC"
+`)
+		writeFile(t, localConfigPath(work), `
+alerts:
+  rules:
+    high_cpu:
+      threshold: 70
+      hysteresis: 60
+      consecutive_hits: 2
+      severity: crit
+      enabled: true
+`)
+		cfg, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		cpu := cfg.Alerts.RuleOverrides["high_cpu"]
+		if cpu.Threshold == nil || *cpu.Threshold != 70 || cpu.Hysteresis == nil || *cpu.Hysteresis != 60 ||
+			cpu.ConsecutiveHits == nil || *cpu.ConsecutiveHits != 2 || cpu.Severity != "crit" ||
+			cpu.Enabled == nil || !*cpu.Enabled {
+			t.Errorf("high_cpu override = %+v", cpu)
+		}
+		lp := cfg.Alerts.RuleOverrides["log_pattern"]
+		if lp.Pattern == nil || *lp.Pattern != "FATAL|PANIC" {
+			t.Errorf("log_pattern override = %+v, want pattern preserved", lp)
+		}
+	})
+
+	t.Run("working directory null rules cannot clear trusted rule overrides", func(t *testing.T) {
+		home, work := t.TempDir(), t.TempDir()
+		writeFile(t, globalConfigPath(home), `
+alerts:
+  rules:
+    high_cpu:
+      threshold: 65
+    log_pattern:
+      pattern: "OOM"
+`)
+		writeFile(t, localConfigPath(work), "alerts:\n  rules: null\n")
+		cfg, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cpu := cfg.Alerts.RuleOverrides["high_cpu"]; cpu.Threshold == nil || *cpu.Threshold != 65 {
+			t.Errorf("high_cpu override = %+v, want threshold 65 preserved", cpu)
+		}
+		if lp := cfg.Alerts.RuleOverrides["log_pattern"]; lp.Pattern == nil || *lp.Pattern != "OOM" {
+			t.Errorf("log_pattern override = %+v, want pattern preserved", lp)
+		}
+	})
+}
