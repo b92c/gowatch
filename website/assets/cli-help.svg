@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="976" height="528" viewBox="0 0 976 528">
+<rect x="0.5" y="0.5" width="975" height="527" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+<path d="M 1 11 Q 1 1 11 1 L 965 1 Q 975 1 975 11 L 975 30 L 1 30 Z" fill="#161b22"/>
+<line x1="1" y1="30" x2="975" y2="30" stroke="#30363d" stroke-width="1"/>
+<circle cx="18" cy="15.5" r="5.5" fill="#ff5f56"/><circle cx="36" cy="15.5" r="5.5" fill="#ffbd2e"/><circle cx="54" cy="15.5" r="5.5" fill="#27c93f"/>
+<text x="488.2" y="19.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" fill="#8b949e">gowatch --help</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5">
+<text x="22.0" y="73.0" fill="#56d4dd" font-weight="700" xml:space="preserve"> ██████╗  ██████╗ ██╗    ██╗ █████╗ ████████╗ ██████╗██╗  ██╗</text>
+<text x="22.0" y="91.0" fill="#56d4dd" font-weight="700" xml:space="preserve">██╔════╝ ██╔═══██╗██║    ██║██╔══██╗╚══██╔══╝██╔════╝██║  ██║</text>
+<text x="22.0" y="109.0" fill="#39c5cf" font-weight="700" xml:space="preserve">██║  ███╗██║   ██║██║ █╗ ██║███████║   ██║   ██║     ███████║</text>
+<text x="22.0" y="127.0" fill="#39c5cf" font-weight="700" xml:space="preserve">██║   ██║██║   ██║██║███╗██║██╔══██║   ██║   ██║     ██╔══██║</text>
+<text x="22.0" y="145.0" fill="#58a6ff" font-weight="700" xml:space="preserve">╚██████╔╝╚██████╔╝╚███╔███╔╝██║  ██║   ██║   ╚██████╗██║  ██║</text>
+<text x="22.0" y="163.0" fill="#58a6ff" font-weight="700" xml:space="preserve"> ╚═════╝  ╚═════╝  ╚══╝╚══╝ ╚═╝  ╚═╝   ╚═╝    ╚═════╝╚═╝  ╚═╝</text>
+<text x="22.0" y="181.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="181.0" fill="#c9d1d9" opacity="0.65" xml:space="preserve">Real-time Docker, Multi-Host SSH &amp; AWS Terminal Observability</text>
+<text x="22.0" y="217.0" fill="#f0f6fc" font-weight="700" xml:space="preserve">USAGE</text>
+<text x="22.0" y="235.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="235.0" fill="#39c5cf" font-weight="700" xml:space="preserve">gowatch</text>
+<text x="97.6" y="235.0" fill="#c9d1d9" xml:space="preserve"> </text>
+<text x="106.0" y="235.0" fill="#c9d1d9" opacity="0.65" xml:space="preserve">[flags]</text>
+<text x="22.0" y="271.0" fill="#f0f6fc" font-weight="700" xml:space="preserve">FLAGS</text>
+<text x="22.0" y="289.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="289.0" fill="#3fb950" font-weight="700" xml:space="preserve">--config</text>
+<text x="106.0" y="289.0" fill="#c9d1d9" xml:space="preserve"> </text>
+<text x="114.4" y="289.0" fill="#d29922" xml:space="preserve">&lt;string&gt;</text>
+<text x="181.6" y="289.0" fill="#c9d1d9" xml:space="preserve">       path to a config file; replaces ~/.gowatch/config.yaml and ./gowatch.yaml</text>
+<text x="22.0" y="307.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="307.0" fill="#3fb950" font-weight="700" xml:space="preserve">--print-default-config</text>
+<text x="223.6" y="307.0" fill="#c9d1d9" xml:space="preserve">  print a commented example configuration and exit</text>
+<text x="22.0" y="325.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="325.0" fill="#3fb950" font-weight="700" xml:space="preserve">--theme</text>
+<text x="97.6" y="325.0" fill="#c9d1d9" xml:space="preserve"> </text>
+<text x="106.0" y="325.0" fill="#d29922" xml:space="preserve">&lt;string&gt;</text>
+<text x="173.2" y="325.0" fill="#c9d1d9" xml:space="preserve">        color theme (dark, light, nord, solarized); overrides theme.name from the config file</text>
+<text x="22.0" y="361.0" fill="#f0f6fc" font-weight="700" xml:space="preserve">EXAMPLES</text>
+<text x="22.0" y="379.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="379.0" fill="#39c5cf" xml:space="preserve">gowatch</text>
+<text x="97.6" y="379.0" fill="#c9d1d9" xml:space="preserve">                                  </text>
+<text x="383.2" y="379.0" fill="#c9d1d9" opacity="0.65" xml:space="preserve">Start the live dashboard</text>
+<text x="22.0" y="397.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="397.0" fill="#39c5cf" xml:space="preserve">gowatch --theme nord</text>
+<text x="206.8" y="397.0" fill="#c9d1d9" xml:space="preserve">                     </text>
+<text x="383.2" y="397.0" fill="#c9d1d9" opacity="0.65" xml:space="preserve">Start with the Nord color theme</text>
+<text x="22.0" y="415.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="415.0" fill="#39c5cf" xml:space="preserve">gowatch --config ~/.gowatch/config.yaml</text>
+<text x="366.4" y="415.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="383.2" y="415.0" fill="#c9d1d9" opacity="0.65" xml:space="preserve">Use a specific config file</text>
+<text x="22.0" y="433.0" fill="#c9d1d9" xml:space="preserve">  </text>
+<text x="38.8" y="433.0" fill="#39c5cf" xml:space="preserve">gowatch --print-default-config</text>
+<text x="290.8" y="433.0" fill="#c9d1d9" xml:space="preserve">           </text>
+<text x="383.2" y="433.0" fill="#c9d1d9" opacity="0.65" xml:space="preserve">Print a commented config template</text>
+<text x="22.0" y="469.0" fill="#f0f6fc" font-weight="700" xml:space="preserve">DOCS &amp; SUPPORT</text>
+<text x="22.0" y="487.0" fill="#c9d1d9" xml:space="preserve">  README &amp; Docs  </text>
+<text x="164.8" y="487.0" fill="#58a6ff" text-decoration="underline" xml:space="preserve">https://github.com/b92c/gowatch#readme</text>
+<text x="22.0" y="505.0" fill="#c9d1d9" xml:space="preserve">  Issues &amp; Help  </text>
+<text x="164.8" y="505.0" fill="#58a6ff" text-decoration="underline" xml:space="preserve">https://github.com/b92c/gowatch/issues</text>
+</g>
+</svg>
