@@ -1,174 +1,151 @@
-
+<div align="center">
 
 # GoWatch
 
-GoWatch is a lightweight, real-time monitoring tool **written in Go** for Docker containers. It provides developers with instant visibility into container resource usage, logs, and system metrics directly in the terminal. Perfect for local development environments, GoWatch works with **any service running in Docker** regardless of the programming language, with planned AWS Serverless support for monitoring CloudWatch, XRay, Lambda, and CloudFormation resources.
+**Real-time Docker, Multi-Host SSH & Terminal Observability — built in pure Go.**
 
-## Features
+Monitor containers, stream color-coded logs, track CPU/memory sparklines, manage resources, and catch alerts directly from your terminal with zero setup.
 
-- **Universal Container Monitoring**: Monitor CPU, memory, and resource usage for **any service in Docker** (Node.js, Python, Java, Go, PHP, etc.)
-- **Real-time Log Aggregation**: Stream and view container logs from all services in one place
-- **Live Resource Tracking**: Track CPU percentage, memory usage, and system metrics with automatic updates
-- **Docker Integration**: Direct Docker daemon integration using the Moby client library
-- **Terminal UI Dashboard**: Beautiful, interactive terminal interface built with tcell and tview
-- **Zero Configuration**: Auto-detects running containers and requires no setup
-- **Themes and Layout**: Optional YAML config with four built-in color themes (dark, light, solarized, nord), per-color overrides and a configurable panel layout
-- **Keyboard Shortcuts**: Remappable keys, `vim` and `emacs` presets, and an interactive help page (press `?`)
-- **Multi-Host & SSH Monitoring**: Monitor local and remote Docker daemons over `unix://`, `tcp://`, `http(s)://`, or `ssh://` from `~/.gowatch/config.yaml` with per-host online/offline status
-- **Container & Resource Management**: Start, stop, restart, exec commands, attach an interactive shell, tune CPU/memory limits, inspect networks/volumes, and manage images & layers directly from dedicated modals (`Ctrl+K`, `Ctrl+V`, `Ctrl+G`)
-- **Development Focused**: Perfect for docker-compose environments and local microservice development
-- **Lightweight**: Minimal resource footprint, built in pure Go
-- **Future AWS Integration**: Planned support for AWS services like CloudWatch, XRay, Lambda, and CloudFormation
+[![Release](https://img.shields.io/github/v/release/b92c/gowatch?style=flat-square&color=00add8)](https://github.com/b92c/gowatch/releases/latest)
+[![Go Version](https://img.shields.io/badge/Go-1.26+-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
+[![CI](https://img.shields.io/github/actions/workflow/status/b92c/gowatch/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/b92c/gowatch/actions)
+[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-## Development Environment
+[Quick Start](#-quick-start) · [Themes](#-themes) · [CLI & Help](#-cli--help) · [Multi-Host SSH](#-remote-monitoring-via-ssh-local-docker-off) · [Configuration](#-configuration) · [Keybindings](#-keybindings)
 
-GoWatch includes a fully configured Docker development environment:
+<br />
 
-### Docker Development Container
+<img src=".assets/gowatch-dash.gif" alt="GoWatch Dashboard" width="900" />
 
-The project includes a complete Docker setup for development:
+</div>
 
-- **Dockerfile**: Multi-stage build using the stable Go 1.26 Alpine image and an Alpine runtime
-- **Docker Compose**: Pre-configured service with volume mounts and Docker socket access
-- **Development Tools**: Includes security scanning and field alignment tools
+---
 
-### Quick Start with Docker
+## ✨ Why GoWatch?
 
-```bash
-# Build the Docker development environment
-make docker-build
+Most Docker monitoring setups ask for a stack of agents, databases, and browser tabs. GoWatch gives you a single lightweight binary that opens straight into an interactive terminal dashboard.
 
-# Run GoWatch in Docker to monitor your services
-docker compose up
-```
+| Capability | What you get |
+| --- | --- |
+| **Zero-Config Local Monitoring** | Run `gowatch` and immediately see CPU, memory, network, disk I/O, PIDs, sparklines, and live logs for any containerized stack. |
+| **Multi-Host & SSH Monitoring** | Monitor local and remote Docker daemons (`unix://`, `tcp://`, `http(s)://`, `ssh://`) side-by-side with per-host `online`/`offline` status — even when local Docker is stopped. |
+| **In-TUI Management** | Start, stop, restart, exec commands, attach an interactive shell, tune CPU/memory limits, inspect networks/volumes, and manage images & layers (`Ctrl+K`, `Ctrl+V`, `Ctrl+G`). |
+| **Real-Time Alerting** | Built-in rules for high CPU, high memory, OOM kills, and down/restarting containers, with Slack, Discord, Teams, PagerDuty, Webhook, SMTP, and desktop notifications. |
+| **Log Aggregation & Export** | Escaped, color-coded level badges (`[FATAL]`, `[ERROR]`, `[WARN]`, `[INFO]`, `[DEBUG]`, `[TRACE]`), live keyword search, and owner-only JSON export (`e`). |
+| **Distributed Tracing** | Automatic W3C/log trace correlation plus an optional OTLP/HTTP JSON receiver on `/v1/traces` (`t`). |
+| **Reporting & Prometheus** | Export HTML reports/snapshots (`Ctrl+R`) or serve `/metrics` for Prometheus scraping with bearer-token protection on non-loopback binds. |
+| **Themes & Keybindings** | Four built-in themes (`dark`, `nord`, `solarized`, `light`), per-role color overrides, customizable panel layout, and `default`, `vim`, or `emacs` keybinding presets. |
 
-## User Interface
+---
 
-GoWatch provides a real-time terminal dashboard with three main sections:
-
-**Docker Services Table** - View all running containers with:
-- Container state (running, paused or restarting; stopped containers are not listed)
-- Container image information
-- CPU usage percentage
-- Memory consumption (MB)
-- Log line count
-
-**System Resources Panel** - Monitor host system:
-- Total CPU cores
-- Total memory
-- Available free memory
-- Last update timestamp
-
-**Logs Section** - Aggregate logs from all containers:
-- Color-coded output
-- Real-time log streaming
-- Service name identification
-- Keyword search and JSON export (see [Searching and exporting logs](#searching-and-exporting-logs))
-
-### Dashboard Example
-
-![GoWatch Dashboard](.assets/gowatch-dash.gif)
-
-The interactive dashboard updates every 2 seconds by default (configurable, see [Configuration](#configuration)), providing live visibility into your containerized services.
-
-Press `?` in the dashboard to see every keyboard shortcut (`?`, `Esc` or `q` closes the page). The keys can be changed, see [Keybindings](#keybindings).
-
-## Installation
-
-### Quick Install (Recommended)
+## 🚀 Quick Start
 
 Install GoWatch with a single command — no Go or Git required:
 
-**Linux / macOS:**
+**Linux / macOS / Windows (Git Bash / MSYS2):**
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash
 ```
 
-**Install a specific version:**
+**Install a specific version or custom directory:**
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash -s -- v1.0.0
-```
+# Pin to v0.5.0
+curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash -s -- v0.5.0
 
-**Custom install directory:**
-
-```bash
+# Custom install directory
 GOWATCH_INSTALL_DIR=$HOME/.local/bin curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash
 ```
 
-**Windows (Git Bash / MSYS2):**
+**Launch it:**
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash
+gowatch                         # Start with the default dark theme
+gowatch --theme nord            # Try the Nord theme
+gowatch --config ~/.gowatch/config.yaml
+gowatch --help                  # View styled CLI help & docs links
 ```
 
-### Uninstall
+**Uninstall:**
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/uninstall.sh | bash
 ```
 
-### Manual Installation
+---
 
-To install GoWatch from source, ensure you have Go 1.26 or later installed:
+## 🎨 Themes
+
+Switch themes anytime with `--theme <name>` or `theme.name` in your YAML config — and override individual color roles with `theme.colors`.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Dark (default)</strong> — <code>gowatch --theme dark</code><br /><br />
+      <img src=".assets/theme-dark.svg" alt="GoWatch Dark Theme" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Nord</strong> — <code>gowatch --theme nord</code><br /><br />
+      <img src=".assets/theme-nord.svg" alt="GoWatch Nord Theme" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Solarized</strong> — <code>gowatch --theme solarized</code><br /><br />
+      <img src=".assets/theme-solarized.svg" alt="GoWatch Solarized Theme" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Light</strong> — <code>gowatch --theme light</code><br /><br />
+      <img src=".assets/theme-light.svg" alt="GoWatch Light Theme" />
+    </td>
+  </tr>
+</table>
+
+---
+
+## 💻 CLI & Help
+
+Running `gowatch --help` prints a styled ANSI banner, all available flags, quick usage examples, and direct links to the documentation and issue tracker. Colors automatically adapt to TTY detection and respect `NO_COLOR`, `TERM=dumb`, and `FORCE_COLOR`.
+
+<div align="center">
+  <img src=".assets/cli-help.svg" alt="GoWatch CLI Help Banner" width="820" />
+</div>
+
+| Flag | Description |
+| --- | --- |
+| `--config <file>` | Use this file instead of `~/.gowatch/config.yaml` and `./gowatch.yaml`. |
+| `--theme <name>` | Use a built-in color theme (`dark`, `light`, `solarized` or `nord`). Replaces `theme.name` from the config file. |
+| `--print-default-config` | Print a commented example configuration to stdout and exit. |
+
+Generate a starter configuration file in one line:
 
 ```bash
-git clone https://github.com/b92c/gowatch.git
-cd gowatch
-make install
-make run
+gowatch --print-default-config > ~/.gowatch/config.yaml
 ```
 
-## Build Commands
+---
 
-```bash
-# Install dependencies and hooks
-make install
+## 🖥 User Interface
 
-# Build the binary
-make build
+GoWatch renders a real-time dashboard with four main sections (refreshing every 2 seconds by default):
 
-# Run the application
-make run
+- **Docker Services Table** — Live state (`running`, `paused`, `restarting`), image, CPU % + sparkline, memory + sparkline, network Rx/Tx & packets, disk R/W & ops, and PIDs. In multi-host mode, the header shows per-host connectivity (`local: online | vps: online`).
+- **System Resources Panel** — Total CPU cores, total/used/free memory, active alert summary, recent traces, last update timestamp, and per-host offline diagnostics.
+- **Filter Bar** — Press `/` or `f` to filter containers and log text live (case-insensitive). Press `Esc` to clear filters.
+- **Logs Panel** — Aggregated real-time logs with escaped, color-coded level badges (`[FATAL]`, `[ERROR]`, `[WARN]`, `[INFO]`, `[DEBUG]`, `[TRACE]`) and distinct service colors.
 
-# Build Docker image
-make docker-build
+Press `?` anywhere in the dashboard to open the interactive keybindings help page.
 
-# Run tests
-make test
+---
 
-# Security scan
-make go-sec
+## ⚙ Configuration
 
-# Fix struct field alignment
-make field-fix
-```
-
-## Project Structure
-
-```
-gowatch/
-├── cmd/gowatch/          # Application entry point
-├── internal/
-│   ├── aws/              # Future AWS integrations (XRay, CloudWatch, Lambda, CloudFormation)
-│   ├── docker/           # Docker monitoring and collection
-│   ├── trace/            # Distributed tracing functionality
-│   ├── ui/               # Terminal UI components and dashboard
-│   └── config/           # YAML configuration loading and validation
-├── pkg/metrics/          # Metrics types and definitions
-├── docker-compose.yaml   # Docker development environment
-├── Dockerfile           # Multi-stage build configuration
-└── makefile            # Build and development commands
-```
-
-## Configuration
-
-GoWatch works out of the box: with no configuration file it detects your running containers, refreshes every 2 seconds, tails the last 50 log lines per container, keeps 60 history points and runs the built-in alert rules. A configuration file is only needed to change those defaults.
+GoWatch works out of the box with no configuration file: it detects running containers, refreshes every 2 seconds, tails 50 log lines per container, keeps 60 sparkline history points, and enables the built-in alert rules.
 
 ### Config files and precedence
 
-Settings are layered, from lowest to highest priority:
+Settings are layered from lowest to highest priority:
 
 1. Built-in defaults
 2. `~/.gowatch/config.yaml`
@@ -217,22 +194,6 @@ export GOWATCH_REPORT_API_TOKEN="your-secret-token"
 gowatch
 ```
 
-### Command-line flags
-
-| Flag | Description |
-| --- | --- |
-| `--config <file>` | Use this file instead of `~/.gowatch/config.yaml` and `./gowatch.yaml`. |
-| `--theme <name>` | Use a built-in color theme (`dark`, `light`, `solarized` or `nord`). Replaces `theme.name` from the config file. |
-| `--print-default-config` | Print a commented example configuration to stdout and exit. |
-
-The easiest way to start is:
-
-```bash
-gowatch --print-default-config > gowatch.yaml
-```
-
-The generated file contains every default value, so using it unchanged behaves exactly like having no file at all.
-
 ### Options
 
 ```yaml
@@ -271,7 +232,7 @@ aws:
 
 theme:
   name: dark               # dark | light | solarized | nord (--theme replaces it)
-  # colors:                # override single colors by role, see "Themes" below
+  # colors:                # override single colors by role, see "Theme Roles" below
   #   accent: "#ff8800"
 
 layout:                    # panels from top to bottom, see "Layout" below
@@ -301,9 +262,11 @@ keybindings:               # keyboard shortcuts, see "Keybindings" below
 
 **Known limitation (AWS).** GoWatch does not call AWS yet: the AWS SDK is not part of it, and the CloudWatch, Lambda, X-Ray and CloudFormation code returns fixed sample data that nothing reads. The `aws` settings and the `AWS_*` variables are accepted and checked, so a config file that sets them stays valid, but they only change an internal state, and the only part of it the dashboard shows is the region. The AWS view (`a`) always shows an empty table, with that region in its title.
 
-**Themes.** `theme.name` picks one of the built-in themes: `dark` (the default, and the look GoWatch has always had), `light`, `solarized` (Solarized Dark) or `nord`. The `--theme` flag replaces the name from the file. Names are case-insensitive, and an unknown name stops GoWatch at startup with the list of valid ones. The light, solarized and nord themes use true-color values, so they look best in a terminal with true-color support.
+### Theme Roles
 
-`theme.colors` overrides single colors on top of the chosen theme. The key is a role and the value is a color name known to tcell (such as `yellow`, `navy`, `aqua` or `silver`; `cyan` and `magenta` also work) or `#rrggbb`. Quote the `#rrggbb` form in YAML, because `#` starts a comment. Roles are written exactly as listed; an unknown role or an unreadable color stops GoWatch at startup. The colors apply on top of the theme even when it comes from `--theme`.
+`theme.name` picks one of the built-in themes: `dark` (the default), `light`, `solarized` (Solarized Dark) or `nord`. The `--theme` flag replaces the name from the file. Names are case-insensitive, and an unknown name stops GoWatch at startup with the list of valid ones. The `light`, `solarized` and `nord` themes use true-color values, so they look best in a terminal with true-color support.
+
+`theme.colors` overrides single colors on top of the chosen theme. The key is a role and the value is a color name known to tcell (such as `yellow`, `navy`, `aqua` or `silver`; `cyan` and `magenta` also work) or `#rrggbb`. Quote the `#rrggbb` form in YAML, because `#` starts a comment.
 
 | Role | What it colors |
 | --- | --- |
@@ -317,20 +280,21 @@ keybindings:               # keyboard shortcuts, see "Keybindings" below
 | `subheading` | Sub-headings, such as "Recent Traces:" |
 | `faint` | Least important text, such as the Docker retry notice |
 | `status_ok`, `status_warn`, `status_error` | Container states, alert counts, alert status and severity |
-| `help_bar_bg`, `help_key`, `help_text` | Help bar background, keys and descriptions (the key hints in the alerts modal use the same colors) |
-| `log_fatal` | Currently colors only the background of the rest of a FATAL log line (see the known limitation below) |
-| `log_fatal_text`, `log_error`, `log_warn`, `log_info`, `log_debug` | Reserved for the log level badges (DEBUG and TRACE share `log_debug`). No visible effect yet (see the known limitation below) |
+| `help_bar_bg`, `help_key`, `help_text` | Help bar background, keys and descriptions |
+| `log_fatal` | Background of the `[FATAL]` log badge |
+| `log_fatal_text` | Foreground text of the `[FATAL]` log badge |
+| `log_error`, `log_warn`, `log_info`, `log_debug` | Foreground text of the `[ERROR]`, `[WARN]`, `[INFO]`, `[DEBUG]`, and `[TRACE]` log badges |
 | `field_bg`, `field_hint` | Search field background and placeholder text |
 
-The colors that tell services apart in the logs come from the theme and cannot be overridden one by one.
-
-**Known limitations.** The log level badges (`[INFO]`, `[WARN]`, `[ERROR]`, `[FATAL]`...) are not drawn: the terminal UI library reads text between square brackets as a color tag, so the badge text never appears in the log lines. That is how GoWatch has always drawn them, and showing them would change the default look, so it has not been changed. As a result, `log_error`, `log_warn`, `log_info`, `log_debug` and `log_fatal_text` have no visible effect yet, and `log_fatal` only colors the background of the rest of a FATAL log line. The roles are kept so that a config file that sets them keeps working if the badges become visible. A related case: the root operation of the recent traces (shown whenever there are traces, from the OTLP receiver or from log lines) is drawn in the terminal's default text color in every theme, so it can be hard to read with the `light` theme in a dark terminal, or with `solarized` or `nord` in a light one.
+The colors that tell services apart in the logs come from the theme's palette and cannot be overridden one by one.
 
 **Layout.** `layout` describes the panels from top to bottom: the services table, system resources, the search field, the logs and the help bar. `height` is the share of the free space a panel gets compared to the others, from 1 to 100: with every height at 1 the panels are equal, and `height: 2` gives a panel twice the space. `0` or no value counts as 1. The search field (3 rows) and the help bar (1 row) have a fixed height. `visible: false` removes the system resources, the logs or the help bar from the screen; the services table and the search field are always shown. With the logs hidden, the focus starts on the services table and goes back to it after `Esc`, `Enter` or closing the alerts modal. The layout is read at startup; panels cannot be toggled while GoWatch runs.
 
-### Keybindings
+---
 
-The keys are the ones GoWatch has always had, plus `?` for the help page. `keybindings.preset` picks the starting keys and `keybindings.bindings` changes single actions:
+## ⌨ Keybindings
+
+`keybindings.preset` picks the starting keys (`default`, `vim`, or `emacs`) and `keybindings.bindings` overrides individual actions:
 
 ```yaml
 keybindings:
@@ -351,9 +315,9 @@ keybindings:
 | `search` | Focus the search field (searches services and log text) | `/`, `f` | `/`, `f` | `/`, `f`, `Ctrl+S` |
 | `cycle_log_level` | Cycle the minimum log level | `l`, `L` | `l`, `L` | `l`, `L` |
 | `cycle_status` | Cycle the container status filter | `o`, `O` | `o`, `O` | `o`, `O` |
-| `export_logs` | Export the logs on screen to a JSON file in the current directory (not while the search field has the focus) | `e`, `E` | `e`, `E` | `e`, `E` |
+| `export_logs` | Export the logs on screen to a JSON file in the current directory | `e`, `E` | `e`, `E` | `e`, `E` |
 | `export_report` | Export HTML report and snapshot | `Ctrl+R` | `Ctrl+R` | `Ctrl+R` |
-| `clear_filter` | Clear all filters, including the ones from the config file (closes the alerts list first when it is open) | `Esc` | `Esc` | `Esc` |
+| `clear_filter` | Clear all filters (closes modals/alerts first when open) | `Esc` | `Esc` | `Esc` |
 | `toggle_alerts` | Show or hide the alerts list | `w`, `W` | `w`, `W` | `w`, `W` |
 | `acknowledge_alert` | Acknowledge the selected alert | `y`, `Y` | `y`, `Y` | `y`, `Y` |
 | `clear_resolved_alerts` | Clear the resolved alerts (works on every screen) | `c`, `C` | `c`, `C` | `c`, `C` |
@@ -367,35 +331,28 @@ keybindings:
 | `scroll_top` | Jump to the top | `Home` | `Home`, `g` | `Home`, `Ctrl+A` |
 | `scroll_bottom` | Jump to the bottom | `End` | `End`, `G` | `End`, `Ctrl+E` |
 
-The `vim` preset is the `default` preset plus `j`, `k`, `g`, `G`, `Ctrl+D` and `Ctrl+U`. `Ctrl+D` and `Ctrl+U` move a whole page, the height of the logs panel, not half a page as in vim. The `emacs` preset is the `default` preset plus `Ctrl+S` (focus search), `Ctrl+P` (scroll up), `Ctrl+N` (scroll down), `Ctrl+B` (page up), `Ctrl+F` (page down), `Ctrl+A` (scroll top), and `Ctrl+E` (scroll bottom). In `emacs`, `Ctrl+B` and `Ctrl+F` use the focused panel's page scroll, and `Ctrl+E` is a non-native `scroll_bottom` key that makes the logs follow the newest line again (like `G` in `vim`). The AWS view (`aws_view`) has no data yet: see the AWS limitation under Options.
+The `vim` preset adds `j`, `k`, `g`, `G`, `Ctrl+D` and `Ctrl+U`. The `emacs` preset adds `Ctrl+S` (focus search), `Ctrl+P` (scroll up), `Ctrl+N` (scroll down), `Ctrl+B` (page up), `Ctrl+F` (page down), `Ctrl+A` (scroll top), and `Ctrl+E` (scroll bottom).
 
-**Keys.** A key is a single character (`q`, `/`, `?`, `G`; upper and lower case are different keys, so `l` and `L` are listed separately), `ctrl+<letter>` (`ctrl+d`), `space`, or one of `esc` (or `escape`), `enter`, `tab`, `up`, `down`, `pgup`, `pgdn`, `home` and `end`. The names are case-insensitive. Quote the keys in YAML, because characters such as `?`, `#`, `,` and `[` mean something to it: `["?", "#"]`. Action names are written in lower case with underscores (`Quit` also works).
+**Keys & Rules.** A key is a single character (`q`, `/`, `?`, `G`; case-sensitive), `ctrl+<letter>` (`ctrl+d`), `space`, or one of `esc`, `enter`, `tab`, `up`, `down`, `pgup`, `pgdn`, `home`, `end`. Quote YAML special characters (`["?", "#"]`). Overrides replace all keys of an action; each action needs at least one unique key. `Ctrl+C` always quits and cannot be rebound. `ctrl+h`, `ctrl+i`, and `ctrl+m` are reserved for Backspace, Tab, and Enter.
 
-**Rules.** An override replaces all the keys of its action, so listing `quit: ["x"]` makes `q` stop quitting; actions you leave out keep the keys of the preset. Each action needs at least one key, a key can run only one action and a key cannot be repeated within an action. To swap the keys of two actions, override both of them. Any problem (an unknown preset, action or key, a clash, `ctrl+c`...) stops GoWatch at startup with a message that lists the valid choices. The rules are checked together, so the message shows every problem at once.
+**Search field & Help page.** While the search field has focus, every key is typed into it. Press `?` to open the interactive help page showing all active bindings (close with `?`, `q`, or `Esc`).
 
-**Keys that cannot be rebound.** `Ctrl+C` always quits GoWatch, wherever you are, and cannot be bound to an action. `ctrl+h`, `ctrl+i` and `ctrl+m` are not accepted either: a terminal sends the same bytes as for Backspace, Tab and Enter, so GoWatch could not tell them apart (use `tab` and `enter`). The arrow keys, `PgUp`, `PgDn`, `Home` and `End` (and `Ctrl+F` and `Ctrl+B`) are handled by the panel with focus, which scrolls with them in every keymap. They are listed in the scroll actions for the help page and the help bar, and can only be bound to the scroll action that matches what they do (`up` to `scroll_up`, and so on). The native keys scroll whichever panel has the focus (the logs, unless the alerts list or the help page is open). The other keys of the scroll actions, such as `j` and `k` in the `vim` preset or `Ctrl+P` and `Ctrl+N` in the `emacs` preset, scroll the logs, or the alerts list when it is open, or the help page when that is open. Scrolling the logs with the arrow keys, `PgUp`, `PgDn`, `Home` or `End` (`End` included) stops them from following new lines; only a `scroll_bottom` key that is not one of those (`G` in `vim`, `Ctrl+E` in `emacs`) makes them follow the newest line again.
+---
 
-**Search field.** While the search field has the focus, every key is typed into it, `?` and the bound letters included.
-
-**Help page.** `?` (the `help` action) opens a page that lists every action by section with the keys in use, so remapped keys show up as you set them, followed by the keys that always work. It opens over the alerts list too, and goes back to it when it closes. The page closes with the keys of the `help` and `quit` actions and with `Esc`, and quitting does not happen while it is open. No other action runs while it is open (the view cannot change behind it, and the search does not open).
-
-**Help bar.** The bar at the bottom and the title of the alerts list show the first key of each action, so they follow your bindings. With the default keys the bar is the original one with one more entry, `? Help`, between `↑↓ Scroll` and `q Quit`.
-
-### Container, Resource, and Image Management
+## 🛠 Container, Resource, and Image Management
 
 - **Container Control (`Ctrl+K`)**: Lists running and stopped containers across local and configured remote hosts. Press `s` to start, `x` to stop, `r` to restart, `e` to execute a command (`SplitCommand` without a host shell), `i` to attach an interactive TTY shell (`tview.Application.Suspend` + `golang.org/x/term`), or `u` to adjust CPU/memory limits (`CPUs`, `Memory (MB)`, `Memory Swap (MB)`, `CPU Shares`).
 - **Networks & Volumes (`Ctrl+V`)**: Switch between **Networks** and **Volumes** with `Tab`, `1`, or `2`, and inspect subnets, gateways, attached container endpoints, mountpoints, labels, and usage details.
 - **Images & Layers (`Ctrl+G`)**: View images across hosts, inspect layer history with proportional size bars (`l` or `Enter`), pull images (`p`), build images from a local context directory with `.dockerignore` support (`b`), or remove/force-remove images (`d`/`D`).
 - **Safety & Configuration (`management`)**: Configure `management.read_only`, `management.confirm_actions` (default `true`), `management.default_shell` (default `"/bin/sh"`), `management.exec_timeout` (default `30s`), and `management.stop_timeout` (default `10s`) in `~/.gowatch/config.yaml` or `--config`. Working-directory `./gowatch.yaml` files may only set `read_only: true`. All management actions are recorded in the audit trail.
 
-### Searching and exporting logs
+---
 
-**Search.** Press `/` or `f` and type. The search is case-insensitive and looks at two things:
+## 🔍 Searching and Exporting Logs
 
-- The services table lists the containers whose service name, container ID or image contains the text (and that pass the status filter).
-- The logs panel shows every log line of those containers, plus the lines of any other container whose text contains the search text. The minimum log level (`l`) applies to every line. With an empty search nothing changes. `Esc` clears the search and every other filter.
+**Search.** Press `/` or `f` and type. The search is case-insensitive and filters both the services table (matching service name, container ID, or image) and the logs panel (showing all lines of matching containers plus lines from other containers containing the query). `Esc` clears all filters.
 
-**Export.** Press `e` (or `E`) to write the log lines that are on screen, after the search and the minimum log level, to a JSON file in the directory GoWatch was started from (its current working directory). The file is named `gowatch-logs-YYYYMMDD-HHMMSS.json` (local time); if that name is taken, `-1`, `-2` and so on are added before `.json`, and an existing file is never overwritten. The file can be read by its owner only (mode `0600`). It works whether or not the logs panel is hidden, and from the AWS view too. For about 5 seconds the help bar shows `Logs exported to <file name> (<n> lines)`, or `Log export failed: <reason>`, and then goes back to normal. The key is typed into the search field while that field has the focus, so press `Enter` first (`Esc` also leaves the field, but it clears the filters).
+**Export.** Press `e` (or `E`) to write the visible logs (after filters) to `gowatch-logs-YYYYMMDD-HHMMSS.json` in the current working directory (mode `0600`; never overwrites an existing file).
 
 ```json
 {
@@ -420,39 +377,64 @@ The `vim` preset is the `default` preset plus `j`, `k`, `g`, `G`, `Ctrl+D` and `
 }
 ```
 
-Docker monitoring requires zero configuration. For AWS integrations, GoWatch utilizes standard AWS environment variables (e.g., `AWS_REGION`, `AWS_ENDPOINT_URL`, `AWS_PROFILE`) for cloud credential and endpoint setup.
+---
 
-## Use Cases
+## 🧑‍💻 Development & Build from Source
 
-GoWatch is ideal for:
+Requires Go 1.26 or later:
 
-- **Local Microservices Development**: Monitor multiple services in docker-compose environments
-- **Performance Debugging**: Quickly identify which containers are consuming excessive CPU or memory
-- **Log Troubleshooting**: Aggregate logs from all services to debug issues across your stack
-- **Development Environment Monitoring**: Keep an eye on resource usage while coding and testing
-- **Container Health Checks**: Keep an eye on whether your services are running (stopped containers drop out of the list)
+```bash
+git clone https://github.com/b92c/gowatch.git
+cd gowatch
+make install
+make run
+```
 
-## Supported Technologies
+Common commands:
 
-Since GoWatch monitors any Docker container, you can use it with services written in:
+```bash
+make build         # Build the binary
+make run           # Run GoWatch locally
+make test          # Run tests with -race and coverage
+make check         # Full suite: fmt, vet, mod tidy, field alignment, gosec, tests
+make go-sec        # Security scan (gosec)
+make field-fix     # Fix struct field alignment
+make docker-build  # Build the Docker development image
+docker compose up  # Run GoWatch in Docker to monitor local services
+```
 
-- **Go** (Go applications)
-- **Python** (Django, FastAPI, Flask, etc.)
-- **Node.js** (Express, NestJS, etc.)
-- **Java** (Spring Boot, Quarkus, etc.)
-- **PHP** (Laravel, Symfony, etc.)
-- **Ruby** (Rails, Sinatra, etc.)
-- **C#** (.NET, ASP.NET Core)
-- **Rust** (Actix, Rocket, etc.)
-- Any other language/framework running in Docker containers
+### Project Structure
 
-## Contributing
+```text
+gowatch/
+├── cmd/gowatch/          # Application entry point & CLI help banner
+├── internal/
+│   ├── alert/            # Alerting engine and rule evaluation
+│   ├── audit/            # Audit trail and self-metrics
+│   ├── aws/              # AWS integration scaffolding (CloudWatch, Lambda, X-Ray, CFN)
+│   ├── config/           # Layered YAML configuration and validation
+│   ├── docker/           # Docker & multi-host SSH collector, management, parser
+│   ├── filter/           # Live search, status, and log-level filtering
+│   ├── notify/           # Outbound alert notification dispatchers
+│   ├── report/           # JSON/YAML snapshots, HTML reports, HTTP API & Prometheus /metrics
+│   ├── trace/            # Log trace correlator and OTLP/HTTP receiver
+│   └── ui/               # Terminal UI dashboard, modals, themes, and keymaps
+├── pkg/metrics/          # Shared metric types
+├── .assets/              # README screenshots and demo GIF
+└── makefile              # Build, test, and security targets
+```
+
+---
+
+## 🤝 Contributing
 
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Run tests and security checks
+4. Run `make check`
 5. Submit a pull request
+
+Found a bug or have a feature idea? Open an issue at [github.com/b92c/gowatch/issues](https://github.com/b92c/gowatch/issues).
 
 ## License
 

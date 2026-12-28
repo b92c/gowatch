@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GoWatch — Real-time Docker &amp; SSH Observability in Your Terminal</title>
+  <meta name="description" content="Monitor local and remote Docker containers over SSH, stream color-coded logs, track CPU/memory sparklines, manage resources, and catch alerts directly from your terminal. Built in pure Go.">
+  <meta name="theme-color" content="#090d14">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="GoWatch — Real-time Docker &amp; SSH Observability">
+  <meta property="og:description" content="Single lightweight Go binary for real-time Docker, Multi-Host SSH, log aggregation, alerting, and in-TUI container management.">
+  <meta property="og:url" content="https://github.com/b92c/gowatch">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="GoWatch — Real-time Docker &amp; SSH Observability">
+  <meta name="twitter:description" content="Monitor containers, stream logs, inspect traces, and manage Docker hosts over SSH directly from your terminal.">
+
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to content</a>
+  <div id="live-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="GoWatch home">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+            <rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="#0d1117" stroke="#56d4dd" stroke-width="2"/>
+            <path d="M9.5 11.5L15 16L9.5 20.5" stroke="#56d4dd" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="17" y1="20.5" x2="22.5" y2="20.5" stroke="#58a6ff" stroke-width="2.6" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand-name">gowatch</span>
+        <span class="version-badge">v0.5.0</span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#themes">Themes</a></li>
+          <li><a href="#examples">Examples</a></li>
+          <li><a href="#download">Download</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <a href="https://github.com/b92c/gowatch" class="btn btn-ghost" aria-label="GitHub" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="#download" class="btn btn-primary btn-sm">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-inner">
+        <a href="https://github.com/b92c/gowatch/releases/tag/v0.5.0" class="release-pill" target="_blank" rel="noopener noreferrer">
+          <span class="pill-dot" aria-hidden="true"></span>
+          <span>v0.5.0 · Open Source · Pure Go</span>
+          <span aria-hidden="true">→</span>
+        </a>
+
+        <h1 id="main-content" tabindex="-1" class="hero-title">
+          Real-time Docker &amp; SSH observability <span class="text-gradient">in your terminal.</span>
+        </h1>
+
+        <p class="hero-subtitle">
+          A single lightweight binary with zero setup. Monitor local and remote containers over SSH, stream color-coded logs, track CPU/memory sparklines, catch alerts, and manage resources without leaving your shell.
+        </p>
+
+        <div class="hero-cta">
+          <a href="#download" class="btn btn-primary btn-lg">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Download v0.5.0</span>
+          </a>
+          <a href="https://github.com/b92c/gowatch" class="btn btn-secondary btn-lg" target="_blank" rel="noopener noreferrer">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+            </svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+
+        <div class="quick-install" role="region" aria-label="Quick install command">
+          <span class="prompt-symbol" aria-hidden="true">$</span>
+          <code class="quick-install-cmd">curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash</code>
+          <button type="button" class="copy-btn" data-copy="curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash" aria-label="Copy install command">
+            <span class="copy-label">Copy</span>
+          </button>
+        </div>
+
+        <div class="hero-preview">
+          <div class="preview-glow" aria-hidden="true"></div>
+          <figure class="terminal-frame">
+            <img src="./assets/theme-nord.svg" alt="GoWatch terminal dashboard rendered with the Nord theme showing Docker services, CPU and memory sparklines, multi-host status, system resources, and color-coded logs" width="1276" height="758" fetchpriority="high">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="highlights" aria-label="Key highlights">
+      <div class="container">
+        <ul class="highlights-grid">
+          <li class="highlight-item">
+            <span class="highlight-value">Single Binary</span>
+            <span class="highlight-label">Zero agents, databases, or browser tabs</span>
+          </li>
+          <li class="highlight-item">
+            <span class="highlight-value">Multi-Host SSH</span>
+            <span class="highlight-label">Monitor local Docker &amp; remote VPS together</span>
+          </li>
+          <li class="highlight-item">
+            <span class="highlight-value">4 Built-in Themes</span>
+            <span class="highlight-label">Dark, Nord, Solarized, Light + custom roles</span>
+          </li>
+          <li class="highlight-item">
+            <span class="highlight-value">MIT License</span>
+            <span class="highlight-label">Pure Go 1.26+ · Linux, macOS, Windows</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="features" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Capabilities</p>
+          <h2 class="section-title">Everything you need to watch your stack</h2>
+          <p class="section-desc">
+            Skip the heavy observability stack. Open GoWatch and immediately inspect services, logs, alerts, traces, and container controls from a responsive TUI.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+              </svg>
+            </div>
+            <h3>Zero-Config Local Monitoring</h3>
+            <p>Run <code>gowatch</code> and immediately track CPU %, memory usage, network Rx/Tx &amp; packets, disk R/W &amp; ops, PIDs, and live sparklines for every container.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
+                <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
+                <line x1="6" y1="6" x2="6.01" y2="6"/>
+                <line x1="6" y1="18" x2="6.01" y2="18"/>
+              </svg>
+            </div>
+            <h3>Multi-Host SSH Monitoring</h3>
+            <p>Combine <code>unix://</code>, <code>tcp://</code>, <code>http(s)://</code>, and <code>ssh://</code> hosts side by side with per-host <code>online</code>/<code>offline</code> status—even when local Docker is stopped.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 17 10 11 4 5"/>
+                <line x1="12" y1="19" x2="20" y2="19"/>
+              </svg>
+            </div>
+            <h3>In-TUI Management</h3>
+            <p>Start, stop, restart, exec commands, attach an interactive shell, tune CPU/memory limits, inspect networks/volumes, and manage images &amp; layers (<code>Ctrl+K</code>, <code>Ctrl+V</code>, <code>Ctrl+G</code>).</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+            </div>
+            <h3>Real-Time Alerting</h3>
+            <p>Built-in rules for high CPU, high memory, OOM kills, and down/restarting containers. Route notifications to Slack, Discord, Teams, PagerDuty, Webhook, SMTP, or desktop.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="16" y1="13" x2="8" y2="13"/>
+                <line x1="16" y1="17" x2="8" y2="17"/>
+              </svg>
+            </div>
+            <h3>Aggregated Logs &amp; Export</h3>
+            <p>Stream logs with escaped, color-coded level badges (<code>[FATAL]</code>, <code>[ERROR]</code>, <code>[WARN]</code>, <code>[INFO]</code>, <code>[DEBUG]</code>, <code>[TRACE]</code>), live search, and owner-only JSON export (<code>e</code>).</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"/>
+                <line x1="12" y1="20" x2="12" y2="4"/>
+                <line x1="6" y1="20" x2="6" y2="14"/>
+              </svg>
+            </div>
+            <h3>Tracing, Reports &amp; Prometheus</h3>
+            <p>Automatic W3C/log trace correlation, optional OTLP/HTTP JSON receiver on <code>/v1/traces</code> (<code>t</code>), HTML reports (<code>Ctrl+R</code>), and bearer-protected <code>/metrics</code> endpoints.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="themes" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Themes</p>
+          <h2 class="section-title">Looks sharp in every terminal</h2>
+          <p class="section-desc">
+            Switch between four built-in themes using <code>--theme</code> or <code>theme.name</code> in YAML, and override individual color roles to match your setup.
+          </p>
+        </div>
+
+        <div class="tabs-widget" data-tabs>
+          <div class="tablist-wrap">
+            <div role="tablist" aria-label="GoWatch themes" class="tablist">
+              <button type="button" role="tab" id="theme-tab-nord" aria-selected="true" tabindex="0">Nord</button>
+              <button type="button" role="tab" id="theme-tab-dark" aria-selected="false" tabindex="-1">Dark</button>
+              <button type="button" role="tab" id="theme-tab-solarized" aria-selected="false" tabindex="-1">Solarized</button>
+              <button type="button" role="tab" id="theme-tab-light" aria-selected="false" tabindex="-1">Light</button>
+            </div>
+          </div>
+
+          <div class="tab-panels">
+            <div role="tabpanel" aria-labelledby="theme-tab-nord" tabindex="0">
+              <div class="tab-panel-body theme-panel">
+                <div class="theme-cmd-bar">
+                  <code><span class="prompt-symbol" aria-hidden="true">$</span> gowatch --theme nord</code>
+                  <button type="button" class="copy-btn" data-copy="gowatch --theme nord" aria-label="Copy nord theme command">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <figure class="terminal-frame">
+                  <img src="./assets/theme-nord.svg" alt="GoWatch rendered with the Nord true-color theme" width="1276" height="758" loading="lazy">
+                </figure>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="theme-tab-dark" hidden="until-found">
+              <div class="tab-panel-body theme-panel">
+                <div class="theme-cmd-bar">
+                  <code><span class="prompt-symbol" aria-hidden="true">$</span> gowatch --theme dark</code>
+                  <button type="button" class="copy-btn" data-copy="gowatch --theme dark" aria-label="Copy dark theme command">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <figure class="terminal-frame">
+                  <img src="./assets/theme-dark.svg" alt="GoWatch rendered with the default Dark theme" width="1276" height="758" loading="lazy" fetchpriority="low">
+                </figure>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="theme-tab-solarized" hidden="until-found">
+              <div class="tab-panel-body theme-panel">
+                <div class="theme-cmd-bar">
+                  <code><span class="prompt-symbol" aria-hidden="true">$</span> gowatch --theme solarized</code>
+                  <button type="button" class="copy-btn" data-copy="gowatch --theme solarized" aria-label="Copy solarized theme command">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <figure class="terminal-frame">
+                  <img src="./assets/theme-solarized.svg" alt="GoWatch rendered with the Solarized Dark theme" width="1276" height="758" loading="lazy" fetchpriority="low">
+                </figure>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="theme-tab-light" hidden="until-found">
+              <div class="tab-panel-body theme-panel">
+                <div class="theme-cmd-bar">
+                  <code><span class="prompt-symbol" aria-hidden="true">$</span> gowatch --theme light</code>
+                  <button type="button" class="copy-btn" data-copy="gowatch --theme light" aria-label="Copy light theme command">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <figure class="terminal-frame">
+                  <img src="./assets/theme-light.svg" alt="GoWatch rendered with the Light theme" width="1276" height="758" loading="lazy" fetchpriority="low">
+                </figure>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="examples" class="section reveal">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Usage Examples</p>
+          <h2 class="section-title">From local debugging to multi-host VPS monitoring</h2>
+          <p class="section-desc">
+            Start with zero configuration, or drop a layered YAML file in <code>~/.gowatch/config.yaml</code> to monitor remote hosts, tune alerts, and expose Prometheus metrics.
+          </p>
+        </div>
+
+        <div class="tabs-widget" data-tabs>
+          <div class="tablist-wrap">
+            <div role="tablist" aria-label="Usage examples" class="tablist">
+              <button type="button" role="tab" id="example-tab-cli" aria-selected="true" tabindex="0">Quick Start &amp; CLI</button>
+              <button type="button" role="tab" id="example-tab-ssh" aria-selected="false" tabindex="-1">Multi-Host SSH</button>
+              <button type="button" role="tab" id="example-tab-alerts" aria-selected="false" tabindex="-1">Alerts &amp; Prometheus</button>
+              <button type="button" role="tab" id="example-tab-keys" aria-selected="false" tabindex="-1">Keybindings</button>
+            </div>
+          </div>
+
+          <div class="tab-panels">
+            <div role="tabpanel" aria-labelledby="example-tab-cli" tabindex="0">
+              <div class="tab-panel-body code-card">
+                <div class="code-header">
+                  <span class="code-label">Terminal</span>
+                  <button type="button" class="copy-btn" data-copy="gowatch --theme nord&#10;gowatch --print-default-config > ~/.gowatch/config.yaml&#10;gowatch --config ~/.gowatch/config.yaml&#10;gowatch --help" aria-label="Copy quick start CLI commands">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre class="code-block"><code><span class="c-comment"># Launch with the default dark theme</span>
+gowatch
+
+<span class="c-comment"># Switch to a built-in theme (dark, nord, solarized, light)</span>
+gowatch --theme nord
+
+<span class="c-comment"># Generate a commented starter config file</span>
+gowatch --print-default-config &gt; ~/.gowatch/config.yaml
+
+<span class="c-comment"># Run with a specific config file</span>
+gowatch --config ~/.gowatch/config.yaml
+
+<span class="c-comment"># Print styled CLI help and documentation links</span>
+gowatch --help</code></pre>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="example-tab-ssh" hidden="until-found">
+              <div class="tab-panel-body code-card">
+                <div class="code-header">
+                  <span class="code-label">~/.gowatch/config.yaml</span>
+                  <button type="button" class="copy-btn" data-copy="refresh_interval: 2s&#10;&#10;hosts:&#10;  - name: local&#10;    address: unix:///var/run/docker.sock&#10;  - name: vps&#10;    address: ssh://ops@vps.example.com&#10;&#10;performance:&#10;  max_concurrency: 5&#10;  adaptive_polling: true" aria-label="Copy multi-host SSH YAML configuration">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre class="code-block"><code><span class="c-comment"># Configure remote SSH hosts in ~/.gowatch/config.yaml (never ./gowatch.yaml).</span>
+<span class="c-comment"># GoWatch keeps monitoring online hosts even if local Docker is stopped.</span>
+<span class="c-key">refresh_interval</span>: <span class="c-val">2s</span>
+
+<span class="c-key">hosts</span>:
+  - <span class="c-key">name</span>: <span class="c-str">local</span>
+    <span class="c-key">address</span>: <span class="c-str">unix:///var/run/docker.sock</span>
+  - <span class="c-key">name</span>: <span class="c-str">vps</span>
+    <span class="c-key">address</span>: <span class="c-str">ssh://ops@vps.example.com</span>
+
+<span class="c-key">performance</span>:
+  <span class="c-key">max_concurrency</span>: <span class="c-val">5</span>
+  <span class="c-key">adaptive_polling</span>: <span class="c-val">true</span>
+
+<span class="c-comment"># Verify non-interactive SSH access first (BatchMode=yes):</span>
+<span class="c-comment"># ssh ops@vps.example.com docker info</span></code></pre>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="example-tab-alerts" hidden="until-found">
+              <div class="tab-panel-body code-card">
+                <div class="code-header">
+                  <span class="code-label">~/.gowatch/config.yaml + shell</span>
+                  <button type="button" class="copy-btn" data-copy="alerts:&#10;  enabled: true&#10;  rules:&#10;    high_cpu:&#10;      threshold: 85&#10;      hysteresis: 75&#10;      consecutive_hits: 3&#10;      severity: warn&#10;      enabled: true&#10;&#10;reporting:&#10;  api:&#10;    enabled: true&#10;    address: &quot;0.0.0.0:9090&quot;" aria-label="Copy alerts and reporting YAML configuration">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre class="code-block"><code><span class="c-key">alerts</span>:
+  <span class="c-key">enabled</span>: <span class="c-val">true</span>
+  <span class="c-key">rules</span>:
+    <span class="c-key">high_cpu</span>:
+      <span class="c-key">threshold</span>: <span class="c-val">85</span>
+      <span class="c-key">hysteresis</span>: <span class="c-val">75</span>
+      <span class="c-key">consecutive_hits</span>: <span class="c-val">3</span>
+      <span class="c-key">severity</span>: <span class="c-str">warn</span>
+      <span class="c-key">enabled</span>: <span class="c-val">true</span>
+
+<span class="c-key">reporting</span>:
+  <span class="c-key">api</span>:
+    <span class="c-key">enabled</span>: <span class="c-val">true</span>
+    <span class="c-key">address</span>: <span class="c-str">"0.0.0.0:9090"</span>
+
+<span class="c-comment"># Non-loopback binds fail closed unless a bearer token is set:</span>
+<span class="c-comment"># export GOWATCH_REPORT_API_TOKEN="your-secret-token" &amp;&amp; gowatch</span></code></pre>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="example-tab-keys" hidden="until-found">
+              <div class="tab-panel-body table-card">
+                <p class="table-note">Built-in presets: <code>default</code>, <code>vim</code> (<code>j/k/g/G/Ctrl+D/Ctrl+U</code>), and <code>emacs</code> (<code>Ctrl+S/P/N/B/F/A/E</code>). Press <code>?</code> in GoWatch for the live cheat sheet.</p>
+                <div class="table-scroll">
+                  <table class="keys-table">
+                    <caption>Core GoWatch keyboard shortcuts</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Key</th>
+                        <th scope="col">Action</th>
+                        <th scope="col">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><kbd>/</kbd> or <kbd>f</kbd></td>
+                        <td>Search &amp; filter</td>
+                        <td>Live case-insensitive filter across services and log lines</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>l</kbd> / <kbd>o</kbd></td>
+                        <td>Cycle level / status</td>
+                        <td>Filter by minimum log level or container state</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>w</kbd> / <kbd>y</kbd> / <kbd>c</kbd></td>
+                        <td>Alerts modal</td>
+                        <td>Open alerts, acknowledge selected, or clear resolved alerts</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>Ctrl+K</kbd></td>
+                        <td>Manage containers</td>
+                        <td>Start, stop, restart, exec command, interactive shell, CPU/RAM limits</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>Ctrl+V</kbd></td>
+                        <td>Networks &amp; volumes</td>
+                        <td>Inspect subnets, gateways, endpoints, mountpoints, and labels</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>Ctrl+G</kbd></td>
+                        <td>Images &amp; layers</td>
+                        <td>Inspect layer history, pull, build from context, or remove images</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>t</kbd></td>
+                        <td>Traces view</td>
+                        <td>Show or hide the trace flamegraph view</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>e</kbd> / <kbd>Ctrl+R</kbd></td>
+                        <td>Export</td>
+                        <td>Export visible logs as JSON (<code>0600</code>) or generate HTML report</td>
+                      </tr>
+                      <tr>
+                        <td><kbd>?</kbd> / <kbd>q</kbd></td>
+                        <td>Help / Quit</td>
+                        <td>Toggle active keybindings help or exit GoWatch</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cli-showcase">
+          <div class="cli-showcase-copy">
+            <h3>Clean, colorized CLI help</h3>
+            <p>Running <code>gowatch --help</code> prints a crisp ANSI banner, flag descriptions, and direct links to the README and issue tracker. Automatically adapts to TTY detection and respects <code>NO_COLOR</code>, <code>TERM=dumb</code>, and <code>FORCE_COLOR</code>.</p>
+            <div class="flag-chips">
+              <code>--config &lt;file&gt;</code>
+              <code>--theme &lt;name&gt;</code>
+              <code>--print-default-config</code>
+            </div>
+          </div>
+          <figure class="terminal-frame cli-frame">
+            <img src="./assets/cli-help.svg" alt="GoWatch colorized CLI help banner showing flags, usage examples, and GitHub links" width="976" height="528" loading="lazy">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section section-download reveal">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Download v0.5.0</p>
+          <h2 class="section-title">Install in seconds</h2>
+          <p class="section-desc">
+            Use the one-line installer, grab a prebuilt static binary for Linux, macOS, or Windows, or build directly from source with Go 1.26+.
+          </p>
+        </div>
+
+        <div class="tabs-widget" data-tabs>
+          <div class="tablist-wrap">
+            <div role="tablist" aria-label="Installation methods" class="tablist">
+              <button type="button" role="tab" id="dl-tab-script" aria-selected="true" tabindex="0">Install Script</button>
+              <button type="button" role="tab" id="dl-tab-binaries" aria-selected="false" tabindex="-1">Direct Binaries</button>
+              <button type="button" role="tab" id="dl-tab-source" aria-selected="false" tabindex="-1">Build from Source</button>
+            </div>
+          </div>
+
+          <div class="tab-panels">
+            <div role="tabpanel" aria-labelledby="dl-tab-script" tabindex="0">
+              <div class="tab-panel-body install-stack">
+                <div class="code-card">
+                  <div class="code-header">
+                    <span class="code-label">Latest release (Linux / macOS / Git Bash)</span>
+                    <button type="button" class="copy-btn" data-copy="curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash" aria-label="Copy latest install command">
+                      <span class="copy-label">Copy</span>
+                    </button>
+                  </div>
+                  <pre class="code-block"><code>curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash</code></pre>
+                </div>
+
+                <div class="install-grid-2">
+                  <div class="code-card">
+                    <div class="code-header">
+                      <span class="code-label">Pin to v0.5.0</span>
+                      <button type="button" class="copy-btn" data-copy="curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash -s -- v0.5.0" aria-label="Copy pinned v0.5.0 install command">
+                        <span class="copy-label">Copy</span>
+                      </button>
+                    </div>
+                    <pre class="code-block"><code>curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash -s -- v0.5.0</code></pre>
+                  </div>
+
+                  <div class="code-card">
+                    <div class="code-header">
+                      <span class="code-label">Custom install directory</span>
+                      <button type="button" class="copy-btn" data-copy="GOWATCH_INSTALL_DIR=$HOME/.local/bin curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash" aria-label="Copy custom directory install command">
+                        <span class="copy-label">Copy</span>
+                      </button>
+                    </div>
+                    <pre class="code-block"><code>GOWATCH_INSTALL_DIR=$HOME/.local/bin curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/install.sh | bash</code></pre>
+                  </div>
+                </div>
+
+                <div class="code-card code-card-muted">
+                  <div class="code-header">
+                    <span class="code-label">Uninstall</span>
+                    <button type="button" class="copy-btn" data-copy="curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/uninstall.sh | bash" aria-label="Copy uninstall command">
+                      <span class="copy-label">Copy</span>
+                    </button>
+                  </div>
+                  <pre class="code-block"><code>curl -sSL https://raw.githubusercontent.com/b92c/gowatch/main/.installer/uninstall.sh | bash</code></pre>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="dl-tab-binaries" hidden="until-found">
+              <div class="tab-panel-body">
+                <div class="binaries-grid">
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/gowatch_darwin_arm64" class="binary-card" data-platform="darwin-arm64">
+                    <div class="binary-top">
+                      <span class="binary-os">macOS</span>
+                      <span class="binary-arch">Apple Silicon (arm64)</span>
+                    </div>
+                    <code class="binary-file">gowatch_darwin_arm64</code>
+                    <span class="binary-action">Download v0.5.0 →</span>
+                  </a>
+
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/gowatch_darwin_amd64" class="binary-card" data-platform="darwin-amd64">
+                    <div class="binary-top">
+                      <span class="binary-os">macOS</span>
+                      <span class="binary-arch">Intel (amd64)</span>
+                    </div>
+                    <code class="binary-file">gowatch_darwin_amd64</code>
+                    <span class="binary-action">Download v0.5.0 →</span>
+                  </a>
+
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/gowatch_linux_amd64" class="binary-card" data-platform="linux-amd64">
+                    <div class="binary-top">
+                      <span class="binary-os">Linux</span>
+                      <span class="binary-arch">x86_64 (amd64)</span>
+                    </div>
+                    <code class="binary-file">gowatch_linux_amd64</code>
+                    <span class="binary-action">Download v0.5.0 →</span>
+                  </a>
+
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/gowatch_linux_arm64" class="binary-card" data-platform="linux-arm64">
+                    <div class="binary-top">
+                      <span class="binary-os">Linux</span>
+                      <span class="binary-arch">ARM64 (arm64)</span>
+                    </div>
+                    <code class="binary-file">gowatch_linux_arm64</code>
+                    <span class="binary-action">Download v0.5.0 →</span>
+                  </a>
+
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/gowatch_windows_amd64.exe" class="binary-card" data-platform="windows-amd64">
+                    <div class="binary-top">
+                      <span class="binary-os">Windows</span>
+                      <span class="binary-arch">x86_64 (amd64)</span>
+                    </div>
+                    <code class="binary-file">gowatch_windows_amd64.exe</code>
+                    <span class="binary-action">Download v0.5.0 →</span>
+                  </a>
+
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/gowatch_windows_arm64.exe" class="binary-card" data-platform="windows-arm64">
+                    <div class="binary-top">
+                      <span class="binary-os">Windows</span>
+                      <span class="binary-arch">ARM64 (arm64)</span>
+                    </div>
+                    <code class="binary-file">gowatch_windows_arm64.exe</code>
+                    <span class="binary-action">Download v0.5.0 →</span>
+                  </a>
+                </div>
+
+                <div class="binary-meta-links">
+                  <a href="https://github.com/b92c/gowatch/releases/download/v0.5.0/CHECKSUMS.txt" target="_blank" rel="noopener noreferrer">Download CHECKSUMS.txt (SHA-256)</a>
+                  <span aria-hidden="true">·</span>
+                  <a href="https://github.com/b92c/gowatch/releases" target="_blank" rel="noopener noreferrer">View all releases on GitHub</a>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="dl-tab-source" hidden="until-found">
+              <div class="tab-panel-body code-card">
+                <div class="code-header">
+                  <span class="code-label">Go 1.26+ / Docker</span>
+                  <button type="button" class="copy-btn" data-copy="git clone https://github.com/b92c/gowatch.git&#10;cd gowatch&#10;make install&#10;make run" aria-label="Copy build from source commands">
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <pre class="code-block"><code><span class="c-comment"># Build and run locally</span>
+git clone https://github.com/b92c/gowatch.git
+cd gowatch
+make install
+make run
+
+<span class="c-comment"># Or run inside Docker</span>
+docker compose up</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">gowatch</span>
+        <p class="footer-copy">Open source terminal observability for Docker &amp; SSH · Released under the MIT License.</p>
+      </div>
+
+      <nav aria-label="Footer">
+        <ul class="footer-links">
+          <li><a href="https://github.com/b92c/gowatch" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+          <li><a href="https://github.com/b92c/gowatch#readme" target="_blank" rel="noopener noreferrer">Documentation</a></li>
+          <li><a href="https://github.com/b92c/gowatch/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/b92c/gowatch/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
