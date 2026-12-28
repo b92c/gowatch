@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/b92c/gowatch/internal/alert"
+	"github.com/b92c/gowatch/internal/aws"
 	"github.com/b92c/gowatch/internal/docker"
 	"github.com/b92c/gowatch/internal/filter"
 	"github.com/b92c/gowatch/pkg/metrics"
@@ -326,4 +329,213 @@ func TestTablesAndPromptsKeepNamesAsText(t *testing.T) {
 			t.Errorf("the prompt does not show the name as written:\n%s", shot.text())
 		}
 	})
+}
+
+func TestDaemonErrorTextSanitizationAndMultiLine(t *testing.T) {
+	theme := darkTheme()
+
+	t.Run("nil error does not panic", func(t *testing.T) {
+		got := daemonErrorText(theme, nil)
+		if !strings.Contains(got, "Error: [-]") {
+			t.Errorf("daemonErrorText(nil) missing empty error line:\n%s", got)
+		}
+	})
+
+	t.Run("single-line evil tags and control chars render literally", func(t *testing.T) {
+		d := newTestDashboard(t, Options{})
+		evilErr := errors.New("[red]evil[-]\x1b[31minject")
+		d.daemonErrView.Clear()
+		_, _ = d.daemonErrView.Write([]byte(daemonErrorText(theme, evilErr)))
+
+		shot := drawPrimitive(t, d.daemonErrView, 120, 30)
+		if _, _, ok := shot.find("Error: [red]evil[-] [31minject"); !ok {
+			t.Fatalf("expected sanitized literal tag text on daemonErrView:\n%s", shot.text())
+		}
+		if fg, _ := shot.colorsOf(t, "[red]evil[-]"); fg != theme.Muted {
+			t.Errorf("evil tag color = %v, want muted %v", fg, theme.Muted)
+		}
+	})
+
+	t.Run("multi-line joined errors render bullet list safely", func(t *testing.T) {
+		d := newTestDashboard(t, Options{})
+		joined := errors.Join(
+			errors.New("local: [red]socket closed[-]"),
+			errors.New("vps: ssh timeout\x1b[2J"),
+		)
+		d.daemonErrView.Clear()
+		_, _ = d.daemonErrView.Write([]byte(daemonErrorText(theme, joined)))
+
+		shot := drawPrimitive(t, d.daemonErrView, 120, 30)
+		txt := shot.text()
+		if !strings.Contains(txt, "Error: local: [red]socket closed[-]") {
+			t.Errorf("missing first error line:\n%s", txt)
+		}
+		if !strings.Contains(txt, "• vps: ssh timeout [2J") {
+			t.Errorf("missing sanitized second error bullet:\n%s", txt)
+		}
+		if fg, _ := shot.colorsOf(t, "[red]socket"); fg != theme.Muted {
+			t.Errorf("first line tag color = %v, want muted %v", fg, theme.Muted)
+		}
+		if fg, _ := shot.colorsOf(t, "• vps:"); fg != theme.Muted {
+			t.Errorf("bullet line color = %v, want muted %v", fg, theme.Muted)
+		}
+	})
+}
+
+func TestAWSViewSanitizesExternalText(t *testing.T) {
+	t.Run("resource rows sanitize tags, control chars, and sort metrics", func(t *testing.T) {
+		d := newTestDashboard(t, Options{})
+		d.awsViewMode = true
+		containers := sampleContainers()
+		containers.AWS = aws.AWSState{
+			Enabled: true,
+			Region:  "[red]us-east-1[-]\n",
+			Resources: []aws.AWSResource{
+				{
+					Name:        "[red]evil[-]\nfn",
+					Type:        "[blue]Lambda\x1b",
+					Region:      "[green]us-west-2[-]",
+					Status:      "[yellow]DEGRADED[-]",
+					Metrics:     map[string]float64{"zeta": 2.5, "alpha": 1.0},
+					LastUpdated: time.Unix(0, 0),
+				},
+			},
+		}
+
+		d.Update(containers)
+		shot := drawDashboard(t, d, 160, 40)
+		txt := shot.text()
+
+		if !strings.Contains(txt, "AWS Cloud Resources ([red]us-east-1[-] )") {
+			t.Errorf("AWS title did not sanitize region:\n%s", txt)
+		}
+		if !strings.Contains(txt, "[red]evil[-] fn") {
+			t.Errorf("AWS name cell did not render literal escaped text:\n%s", txt)
+		}
+		if !strings.Contains(txt, "[blue]Lambda") {
+			t.Errorf("AWS type cell did not render literal escaped text:\n%s", txt)
+		}
+		if !strings.Contains(txt, "[green]us-west-2[-]") {
+			t.Errorf("AWS region cell did not render literal escaped text:\n%s", txt)
+		}
+		if !strings.Contains(txt, "[yellow]DEGRADED[-]") {
+			t.Errorf("AWS status cell did not render literal escaped text:\n%s", txt)
+		}
+		if !strings.Contains(txt, "alpha:1.0 zeta:2.5") {
+			t.Errorf("AWS metrics not sorted deterministically:\n%s", txt)
+		}
+		if fg, _ := shot.colorsOf(t, "[red]evil[-]"); fg != d.theme.Text {
+			t.Errorf("AWS name foreground = %v, want theme.Text %v", fg, d.theme.Text)
+		}
+		if fg, _ := shot.colorsOf(t, "[yellow]DEGRADED[-]"); fg != d.theme.StatusWarn {
+			t.Errorf("AWS status foreground = %v, want theme.StatusWarn %v", fg, d.theme.StatusWarn)
+		}
+	})
+
+	t.Run("LastError is sanitized", func(t *testing.T) {
+		d := newTestDashboard(t, Options{})
+		d.awsViewMode = true
+		containers := sampleContainers()
+		containers.AWS = aws.AWSState{
+			Enabled:   true,
+			Region:    "us-east-1",
+			LastError: "[white]fake[-]\n[blue]err",
+		}
+
+		d.Update(containers)
+		shot := drawDashboard(t, d, 160, 40)
+		if !strings.Contains(shot.text(), "AWS error: [white]fake[-] [blue]err") {
+			t.Fatalf("AWS LastError not sanitized:\n%s", shot.text())
+		}
+		if fg, _ := shot.colorsOf(t, "[white]fake[-]"); fg != d.theme.StatusError {
+			t.Errorf("AWS LastError foreground = %v, want StatusError %v", fg, d.theme.StatusError)
+		}
+	})
+}
+
+func TestReportAuditErrorLifecycle(t *testing.T) {
+	t.Run("nil error is a no-op", func(t *testing.T) {
+		d := newTestDashboard(t, Options{})
+		d.ReportAuditError(nil)
+		if d.pendingStatusError != "" {
+			t.Errorf("pendingStatusError = %q, want empty", d.pendingStatusError)
+		}
+	})
+
+	t.Run("before Run buffers without blocking and flushes when started", func(t *testing.T) {
+		restoreStyles(t)
+		d := NewDashboard()
+		d.logsView.SetChangedFunc(nil)
+		d.messageDelay = time.Hour
+
+		d.ReportAuditError(errors.New("[green]disk full[-]\nline2"))
+
+		d.messageMu.Lock()
+		pending := d.pendingStatusError
+		d.messageMu.Unlock()
+		if !strings.Contains(pending, "Audit log write failed: [green[]disk full[-[] line2") {
+			t.Fatalf("pendingStatusError = %q", pending)
+		}
+		if d.messageTimerFired(1) {
+			t.Error("messageTimerFired before Run with nil queueUpdate must return false")
+		}
+
+		screen := tcell.NewSimulationScreen("")
+		d.app.SetScreen(screen)
+		screen.SetSize(160, 40)
+		exited := make(chan struct{})
+		go func() {
+			_ = d.Run()
+			close(exited)
+		}()
+		t.Cleanup(func() {
+			d.Stop()
+			select {
+			case <-exited:
+			case <-time.After(liveTimeout):
+				t.Error("the dashboard did not stop")
+			}
+		})
+
+		waitUntil(t, "buffered audit error flushed onto helpBar", func() bool {
+			return strings.Contains(helpBarTextOnLoop(t, d, exited), "Audit log write failed: [green]disk full[-] line2")
+		})
+	})
+
+	t.Run("while live updates helpBar non-blockingly", func(t *testing.T) {
+		l := startLive(t, Options{}, 160, 40)
+		l.do(func() { l.d.messageDelay = time.Hour })
+
+		l.d.ReportAuditError(errors.New("[blue]permission denied[-]"))
+
+		if !l.shotHas("Audit log write failed: [blue]permission denied[-]", liveTimeout) {
+			t.Fatalf("audit error did not appear on screen:\n%s", l.shotOnLoop().text())
+		}
+		shot := l.shotOnLoop()
+		if fg, _ := shot.colorsOf(t, "[blue]permission"); fg != l.d.theme.StatusError {
+			t.Errorf("audit error color = %v, want StatusError %v", fg, l.d.theme.StatusError)
+		}
+	})
+}
+
+func helpBarTextOnLoop(t *testing.T, d *Dashboard, exited <-chan struct{}) string {
+	t.Helper()
+	var text string
+	done := make(chan struct{})
+	go func() {
+		d.app.QueueUpdate(func() {
+			text = d.helpBar.GetText(true)
+		})
+		close(done)
+	}()
+	select {
+	case <-done:
+		return text
+	case <-exited:
+		t.Fatal("the dashboard quit")
+		return ""
+	case <-time.After(liveTimeout):
+		t.Fatal("timed out waiting for the application loop")
+		return ""
+	}
 }

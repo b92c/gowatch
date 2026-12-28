@@ -42,6 +42,7 @@ func parseFlags(args []string, stderr io.Writer) (cliOptions, error) {
 
 	fs := flag.NewFlagSet("gowatch", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.Usage = func() { writeUsage(stderr, fs) }
 	fs.StringVar(&opts.configPath, "config", "", "path to a config file; replaces ~/.gowatch/config.yaml and ./gowatch.yaml")
 	fs.StringVar(&opts.theme, "theme", "", "color theme ("+strings.Join(ui.ThemeNames(), ", ")+"); overrides theme.name from the config file")
 	fs.BoolVar(&opts.printDefaultConfig, "print-default-config", false, "print a commented example configuration and exit")
@@ -194,7 +195,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var reportSrv *report.Server
 	if cfg.Reporting.API.Enabled {
 		reportSrv = report.NewServer(cfg.Reporting.API.Address)
-		if tok := os.Getenv("GOWATCH_REPORT_API_TOKEN"); tok != "" {
+		if tok := strings.TrimSpace(os.Getenv("GOWATCH_REPORT_API_TOKEN")); tok != "" {
 			reportSrv.SetBearerToken(tok)
 		}
 		if err := reportSrv.Start(); err != nil {
@@ -229,6 +230,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ShowStatsSummary:  cfg.History.ShowSummary,
 		FilterPersistPath: filterPersistPath,
 	})
+	audit.Global().SetWriteErrorHandler(dashboard.ReportAuditError)
+	defer audit.Global().SetWriteErrorHandler(nil)
+
 	dashboard.ApplyInitialFilters(cfg.Filters.Search, cfg.Filters.Status, cfg.Filters.MinLogLevel())
 	dashboard.ApplyLabelFilters(cfg.Filters.Labels)
 	dashboard.RestorePersistedFilters()

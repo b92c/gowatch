@@ -127,4 +127,17 @@ alerts:
 			t.Errorf("built-in threshold = %v, want 85", got)
 		}
 	})
+
+	t.Run("log_pattern override sets pattern without mutating default", func(t *testing.T) {
+		cfg, err := loadYAML(t, "alerts:\n  rules:\n    log_pattern:\n      pattern: \"fatal|panic\"\n")
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if got := byID(cfg.Alerts.Rules(), "LOG_PATTERN").Pattern; got != "fatal|panic" {
+			t.Errorf("LOG_PATTERN.Pattern = %q, want %q", got, "fatal|panic")
+		}
+		if got := byID(alert.DefaultRules(), "LOG_PATTERN").Pattern; got != "" {
+			t.Errorf("built-in LOG_PATTERN.Pattern = %q, want empty", got)
+		}
+	})
 }

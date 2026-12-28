@@ -89,6 +89,28 @@ func daemonErrorText(t Theme, err error) string {
 	red := t.Tag(t.StatusError)
 	redBold := "[" + colorName(t.StatusError) + "::b]"
 	accent, text, muted, faint := t.Tag(t.Accent), t.Tag(t.Text), t.Tag(t.Muted), t.Tag(t.Faint)
+
+	errMsg := ""
+	if err != nil {
+		errMsg = err.Error()
+	}
+
+	var errorSection string
+	if strings.Contains(errMsg, "\n") {
+		lines := strings.Split(strings.ReplaceAll(errMsg, "\r\n", "\n"), "\n")
+		var b strings.Builder
+		b.WriteString("    " + muted + "Error: " + plainText(lines[0]) + "[-]")
+		for _, line := range lines[1:] {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			b.WriteString("\n      " + muted + "• " + plainText(line) + "[-]")
+		}
+		errorSection = b.String()
+	} else {
+		errorSection = "    " + muted + "Error: " + plainText(errMsg) + "[-]"
+	}
+
 	return "\n\n\n" +
 		"    " + red + "██████╗  █████╗ ███████╗███╗   ███╗ ██████╗ ███╗   ██╗[-]\n" +
 		"    " + red + "██╔══██╗██╔══██╗██╔════╝████╗ ████║██╔═══██╗████╗  ██║[-]\n" +
@@ -102,6 +124,6 @@ func daemonErrorText(t Theme, err error) string {
 		"    " + muted + "How to start Docker:[-]\n" +
 		"    " + accent + "  • macOS:" + text + "  Open Docker Desktop application[-]\n" +
 		"    " + accent + "  • Linux:" + text + "  sudo systemctl start docker[-]\n\n" +
-		"    " + muted + "Error: " + err.Error() + "[-]\n\n" +
+		errorSection + "\n\n" +
 		"    " + faint + "Retrying connection every 2 seconds...[-]"
 }

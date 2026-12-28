@@ -57,8 +57,10 @@ func (d *Dashboard) refreshManagedContainers() {
 		containers, err := d.manager.ListManagedContainers(context.Background())
 		d.queueUI(func() {
 			if err != nil {
-				d.showStatusError(fmt.Sprintf("List containers failed: %v", err))
-				if len(containers) == 0 {
+				if len(containers) > 0 {
+					d.showStatusError("Partial host failure (showing available hosts): " + err.Error())
+				} else {
+					d.showStatusError(fmt.Sprintf("List containers failed: %v", err))
 					return
 				}
 			}

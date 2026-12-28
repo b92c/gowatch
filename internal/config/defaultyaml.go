@@ -64,8 +64,10 @@ alerts:
 	fmt.Fprintf(&b, "  enabled: %-5t # false turns the alerting engine off\n", def.Alerts.Enabled)
 	b.WriteString(`  # Override the built-in rules by ID. Fields you leave out keep the built-in
   # value; set enabled: false to drop a rule. severity is warn or crit.
-  # hysteresis must not exceed threshold: if you change threshold and leave
-  # hysteresis commented out, it is lowered to match when needed.
+  # ./gowatch.yaml is tightening-only: it cannot disable rules, raise
+  # thresholds/hysteresis/consecutive_hits, downgrade crit to warn, or set/clear
+  # pattern. hysteresis must not exceed threshold: if you change threshold and
+  # leave hysteresis commented out, it is lowered to match when needed.
   rules:
 `)
 	for _, rule := range alert.DefaultRules() {
@@ -153,9 +155,11 @@ layout:
     visible: true
 
 # Keyboard shortcuts. preset picks the starting keys: default (the keys GoWatch
-# has always had, plus ? for the help page) or vim (default plus j/k to scroll,
-# g/G for the top and the bottom, ctrl+d/ctrl+u to page). bindings replaces ALL
-# the keys of an action; an action you leave out keeps the keys of the preset.
+# has always had, plus ? for the help page), vim (default plus j/k to scroll,
+# g/G for the top and the bottom, ctrl+d/ctrl+u to page), or emacs (default plus
+# ctrl+p/ctrl+n to scroll, ctrl+a/ctrl+e for the top and the bottom,
+# ctrl+b/ctrl+f to page, ctrl+s to search). bindings replaces ALL the keys of
+# an action; an action you leave out keeps the keys of the preset.
 # Press ? in the dashboard to see the keys in use.
 #
 # A key is a single character (q, /, ?, G; upper and lower case are different
@@ -168,7 +172,7 @@ layout:
 #     matches what they do.
 #   - Scrolling with up, down, pgup, pgdn, home or end stops the logs from
 #     following new lines, end included. A scroll_bottom key that is not one of
-#     them (G in the vim preset) makes the logs follow the newest line again.
+#     them (G in vim, ctrl+e in emacs) makes the logs follow the newest line again.
 #   - A key can run only one action. To swap the keys of two actions, set both.
 #
 # Actions, with their keys in the default preset:
@@ -217,6 +221,7 @@ keybindings:
 #   debug: false
 
 # Reporting HTTP API (allowed in ~/.gowatch/config.yaml or --config).
+# Non-loopback addresses require GOWATCH_REPORT_API_TOKEN to be set.
 # reporting:
 #   api:
 #     enabled: false

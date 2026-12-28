@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"regexp/syntax"
 	"sort"
 	"strings"
 	"time"
@@ -17,19 +18,22 @@ import (
 
 // Accepted ranges for user supplied values.
 const (
-	minRefreshInterval    = 500 * time.Millisecond
-	minTailLines          = 1
-	maxTailLines          = 5000
-	minHistoryPoints      = 10
-	maxHistoryPoints      = 3600
-	maxLayoutHeight       = 100
-	minMaxConcurrency     = 1
-	maxMaxConcurrency     = 128
-	minExecTimeout        = time.Second
-	maxExecTimeout        = 10 * time.Minute
-	minStopTimeout        = time.Second
-	maxStopTimeout        = 5 * time.Minute
-	maxAlertPatternLength = 512
+	minRefreshInterval      = 500 * time.Millisecond
+	minTailLines            = 1
+	maxTailLines            = 5000
+	minHistoryPoints        = 10
+	maxHistoryPoints        = 3600
+	maxLayoutHeight         = 100
+	minMaxConcurrency       = 1
+	maxMaxConcurrency       = 128
+	minExecTimeout          = time.Second
+	maxExecTimeout          = 10 * time.Minute
+	minStopTimeout          = time.Second
+	maxStopTimeout          = 5 * time.Minute
+	maxAlertPatternLength   = 512
+	maxAlertPatternASTDepth = 32
+	maxAlertPatternASTNodes = 512
+	maxAlertPatternProgInst = 1000
 )
 
 var awsRegionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
@@ -203,10 +207,8 @@ func (a AlertsConfig) validate() []error {
 			errs = append(errs, fmt.Errorf("alerts.rules.%s.consecutive_hits must be at least 1, got %d", id, *o.ConsecutiveHits))
 		}
 		if o.Pattern != nil && *o.Pattern != "" {
-			if len(*o.Pattern) > maxAlertPatternLength {
-				errs = append(errs, fmt.Errorf("alerts.rules.%s.pattern must be at most %d bytes, got %d", id, maxAlertPatternLength, len(*o.Pattern)))
-			} else if _, err := regexp.Compile(*o.Pattern); err != nil {
-				errs = append(errs, fmt.Errorf("alerts.rules.%s.pattern is not a valid regular expression: %w", id, err))
+			if err := validateAlertPattern(*o.Pattern); err != nil {
+				errs = append(errs, fmt.Errorf("alerts.rules.%s.pattern %w", id, err))
 			}
 		}
 		validNumbers := true
@@ -276,6 +278,76 @@ func (a AlertsConfig) validate() []error {
 		}
 	}
 	return errs
+}
+
+func validateAlertPattern(pattern string) error {
+	if len(pattern) > maxAlertPatternLength {
+		return fmt.Errorf("must be at most %d bytes, got %d", maxAlertPatternLength, len(pattern))
+	}
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return fmt.Errorf("is not a valid regular expression: %w", err)
+	}
+	nodes := 0
+	if _, err := measureRegexAST(re, 1, &nodes); err != nil {
+		return err
+	}
+	prog, err := syntax.Compile(re.Simplify())
+	if err != nil {
+		return fmt.Errorf("is not a valid regular expression: %w", err)
+	}
+	if len(prog.Inst) > maxAlertPatternProgInst {
+		return fmt.Errorf("is too complex (%d compiled instructions, max %d)", len(prog.Inst), maxAlertPatternProgInst)
+	}
+	if _, err := regexp.Compile("(?i)" + pattern); err != nil {
+		return fmt.Errorf("is not a valid regular expression: %w", err)
+	}
+	return nil
+}
+
+func measureRegexAST(re *syntax.Regexp, depth int, nodes *int) (int, error) {
+	if re == nil {
+		return 0, nil
+	}
+	if depth > maxAlertPatternASTDepth {
+		return 0, fmt.Errorf("exceeds maximum regex nesting depth of %d", maxAlertPatternASTDepth)
+	}
+	*nodes++
+	if *nodes > maxAlertPatternASTNodes {
+		return 0, fmt.Errorf("exceeds maximum regex AST node count of %d", maxAlertPatternASTNodes)
+	}
+
+	subCost := 0
+	for _, sub := range re.Sub {
+		c, err := measureRegexAST(sub, depth+1, nodes)
+		if err != nil {
+			return 0, err
+		}
+		subCost += c
+		if subCost > maxAlertPatternProgInst {
+			return 0, fmt.Errorf("exceeds maximum regex complexity (%d)", maxAlertPatternProgInst)
+		}
+	}
+
+	cost := 1 + subCost
+	if re.Op == syntax.OpRepeat {
+		repeat := re.Max
+		if repeat < 0 {
+			repeat = re.Min
+		}
+		if repeat < 1 {
+			repeat = 1
+		}
+		base := max(subCost, 1)
+		if repeat > maxAlertPatternProgInst/base {
+			return 0, fmt.Errorf("exceeds maximum regex complexity (%d)", maxAlertPatternProgInst)
+		}
+		cost = 1 + repeat*base
+		if cost > maxAlertPatternProgInst {
+			return 0, fmt.Errorf("exceeds maximum regex complexity (%d)", maxAlertPatternProgInst)
+		}
+	}
+	return cost, nil
 }
 
 func validateHTTPURL(field, raw string) error {

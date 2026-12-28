@@ -33,12 +33,13 @@ func RedactSecrets(s string) string {
 }
 
 const (
-	maxEntries = 500
-	dirPerm    = 0o700
-	filePerm   = 0o600
-	levelInfo  = "INFO"
-	levelDebug = "DEBUG"
-	levelError = "ERROR"
+	maxEntries               = 500
+	dirPerm                  = 0o700
+	filePerm                 = 0o600
+	levelInfo                = "INFO"
+	levelDebug               = "DEBUG"
+	levelError               = "ERROR"
+	writeErrorReportInterval = 30 * time.Second
 )
 
 // Entry represents a single audit log event.
@@ -58,6 +59,7 @@ type SelfMetrics struct {
 	TotalAllocBytes        uint64        `json:"total_alloc_bytes" yaml:"total_alloc_bytes"`
 	CollectionsTotal       uint64        `json:"collections_total" yaml:"collections_total"`
 	CollectionErrorsTotal  uint64        `json:"collection_errors_total" yaml:"collection_errors_total"`
+	AuditWriteErrorsTotal  uint64        `json:"audit_write_errors_total" yaml:"audit_write_errors_total"`
 	NumGC                  uint32        `json:"num_gc" yaml:"num_gc"`
 	Goroutines             int           `json:"goroutines" yaml:"goroutines"`
 }
@@ -65,11 +67,16 @@ type SelfMetrics struct {
 // Logger records audit entries in a bounded in-memory ring buffer, optionally persists
 // them as JSON lines, and tracks runtime self-metrics.
 type Logger struct {
-	logFilePath  string
-	entries      []Entry
-	selfMetrics  SelfMetrics
-	mu           sync.RWMutex
-	debugEnabled bool
+	writeErrorHandler func(error)
+	nowFn             func() time.Time
+	lastWriteReportAt time.Time
+	logFilePath       string
+	lastWriteError    string
+	entries           []Entry
+	selfMetrics       SelfMetrics
+	mu                sync.RWMutex
+	writeErrorsTotal  uint64
+	debugEnabled      bool
 }
 
 var (
@@ -91,6 +98,7 @@ func NewLogger(logFilePath string, debugEnabled bool) *Logger {
 		entries:      make([]Entry, 0, maxEntries),
 		logFilePath:  strings.TrimSpace(logFilePath),
 		debugEnabled: debugEnabled,
+		nowFn:        time.Now,
 	}
 }
 
@@ -102,37 +110,74 @@ func (l *Logger) Configure(logFilePath string, debugEnabled bool) {
 	l.debugEnabled = debugEnabled
 }
 
+// SetWriteErrorHandler registers a callback invoked (throttled at 30s, outside the lock)
+// when persisting an audit entry to the log file fails.
+func (l *Logger) SetWriteErrorHandler(fn func(error)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.writeErrorHandler = fn
+}
+
+// WriteErrorsTotal returns the total number of audit log file write failures.
+func (l *Logger) WriteErrorsTotal() uint64 {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.writeErrorsTotal
+}
+
+// LastWriteError returns the most recent redacted audit log write error message.
+func (l *Logger) LastWriteError() string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.lastWriteError
+}
+
 // RecordAction records an INFO audit entry and persists it if a log file is configured.
 func (l *Logger) RecordAction(action, detail string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.recordLocked(levelInfo, action, detail)
+	handler, writeErr := l.recordLocked(levelInfo, action, detail)
+	l.mu.Unlock()
+
+	if handler != nil && writeErr != nil {
+		handler(writeErr)
+	}
 }
 
 // Debug records a DEBUG audit entry when debug logging is enabled.
 func (l *Logger) Debug(action, detail string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if !l.debugEnabled {
+		l.mu.Unlock()
 		return
 	}
-	l.recordLocked(levelDebug, action, detail)
+	handler, writeErr := l.recordLocked(levelDebug, action, detail)
+	l.mu.Unlock()
+
+	if handler != nil && writeErr != nil {
+		handler(writeErr)
+	}
 }
 
 // RecordCollection records a metrics collection cycle, updating runtime self-metrics
 // and logging an ERROR audit entry if err is non-nil.
 func (l *Logger) RecordCollection(duration time.Duration, err error) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	now := time.Now().UTC()
+	now := l.nowUTC()
 	l.selfMetrics.CollectionsTotal++
 	l.selfMetrics.LastCollectionDuration = duration
+	l.selfMetrics.AuditWriteErrorsTotal = l.writeErrorsTotal
 	sampleRuntimeMetrics(&l.selfMetrics, now)
 
+	var handler func(error)
+	var writeErr error
 	if err != nil {
 		l.selfMetrics.CollectionErrorsTotal++
-		l.recordLocked(levelError, "collection", err.Error())
+		handler, writeErr = l.recordLocked(levelError, "collection", err.Error())
+	}
+	l.mu.Unlock()
+
+	if handler != nil && writeErr != nil {
+		handler(writeErr)
 	}
 }
 
@@ -141,7 +186,8 @@ func (l *Logger) CollectSelfMetrics() SelfMetrics {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	sampleRuntimeMetrics(&l.selfMetrics, time.Now().UTC())
+	l.selfMetrics.AuditWriteErrorsTotal = l.writeErrorsTotal
+	sampleRuntimeMetrics(&l.selfMetrics, l.nowUTC())
 	return l.selfMetrics
 }
 
@@ -152,26 +198,51 @@ func (l *Logger) Entries() []Entry {
 	return slices.Clone(l.entries)
 }
 
-func (l *Logger) recordLocked(level, action, detail string) {
-	entry := Entry{
-		Timestamp: time.Now().UTC(),
-		Action:    action,
-		Detail:    RedactSecrets(detail),
-		Level:     level,
+func (l *Logger) nowUTC() time.Time {
+	if l.nowFn != nil {
+		return l.nowFn().UTC()
 	}
+	return time.Now().UTC()
+}
 
+func (l *Logger) appendEntryLocked(entry Entry) {
 	l.entries = append(l.entries, entry)
 	if len(l.entries) > maxEntries {
 		excess := len(l.entries) - maxEntries
 		copy(l.entries, l.entries[excess:])
 		l.entries = l.entries[:maxEntries]
 	}
+}
+
+func (l *Logger) recordLocked(level, action, detail string) (func(error), error) {
+	now := l.nowUTC()
+	entry := Entry{
+		Timestamp: now,
+		Action:    action,
+		Detail:    RedactSecrets(detail),
+		Level:     level,
+	}
+
+	l.appendEntryLocked(entry)
 
 	if l.logFilePath != "" {
 		if err := appendJSONLine(l.logFilePath, entry); err != nil {
-			_ = err
+			l.writeErrorsTotal++
+			l.lastWriteError = RedactSecrets(err.Error())
+			l.selfMetrics.AuditWriteErrorsTotal = l.writeErrorsTotal
+			l.appendEntryLocked(Entry{
+				Timestamp: now,
+				Action:    "audit_write_error",
+				Detail:    l.lastWriteError,
+				Level:     levelError,
+			})
+			if l.writeErrorHandler != nil && (l.lastWriteReportAt.IsZero() || now.Sub(l.lastWriteReportAt) >= writeErrorReportInterval) {
+				l.lastWriteReportAt = now
+				return l.writeErrorHandler, err
+			}
 		}
 	}
+	return nil, nil
 }
 
 func sampleRuntimeMetrics(sm *SelfMetrics, now time.Time) {

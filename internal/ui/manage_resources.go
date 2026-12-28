@@ -93,13 +93,21 @@ func (d *Dashboard) refreshResourcesModal() {
 
 		d.queueUI(func() {
 			if netErr != nil {
-				d.showStatusError(fmt.Sprintf("Failed to list networks: %v", netErr))
+				if len(networks) > 0 {
+					d.showStatusError("Partial host failure (showing available hosts): " + netErr.Error())
+				} else {
+					d.showStatusError(fmt.Sprintf("Failed to list networks: %v", netErr))
+				}
 			}
 			if netErr == nil || len(networks) > 0 {
 				d.managedNetworks = networks
 			}
 			if volErr != nil {
-				d.showStatusError(fmt.Sprintf("Failed to list volumes: %v", volErr))
+				if len(volumes) > 0 {
+					d.showStatusError("Partial host failure (showing available hosts): " + volErr.Error())
+				} else {
+					d.showStatusError(fmt.Sprintf("Failed to list volumes: %v", volErr))
+				}
 			}
 			if volErr == nil || len(volumes) > 0 {
 				d.managedVolumes = volumes

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 
+	"github.com/b92c/gowatch/internal/alert"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -15,7 +17,7 @@ import (
 // in another layer. They are still accepted from ~/.gowatch/config.yaml and
 // from --config. An explicit tracing.otlp_receiver.enabled: false is harmless
 // and stays allowed.
-func (c *Config) untrustedSettings(path string) error {
+func (c *Config) untrustedSettings(path string, trusted Config) error {
 	const advice = "move it to ~/.gowatch/config.yaml or pass the file with --config"
 
 	var errs []error
@@ -61,19 +63,65 @@ func (c *Config) untrustedSettings(path string) error {
 	if c.Management.DefaultShell != "" || c.Management.ConfirmActions != nil || c.Management.ExecTimeout != 0 || c.Management.StopTimeout != 0 {
 		errs = append(errs, fmt.Errorf("%s: management settings (other than read_only: true) are not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
 	}
+	errs = append(errs, c.untrustedAlertRules(path, trusted)...)
 	return errors.Join(errs...)
+}
+
+func (c *Config) untrustedAlertRules(path string, trusted Config) []error {
+	const advice = "move it to ~/.gowatch/config.yaml or pass the file with --config"
+	if len(c.Alerts.RuleOverrides) == 0 {
+		return nil
+	}
+	defaults := defaultRulesByKey()
+	ids := make([]string, 0, len(c.Alerts.RuleOverrides))
+	for id := range c.Alerts.RuleOverrides {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	var errs []error
+	for _, id := range ids {
+		o := c.Alerts.RuleOverrides[id]
+		baseRule, isBuiltin := defaults[id]
+		if !isBuiltin {
+			continue
+		}
+		if tr, ok := trusted.Alerts.RuleOverrides[id]; ok {
+			baseRule = tr.apply(baseRule)
+		}
+		if o.Threshold != nil && *o.Threshold > baseRule.Threshold {
+			errs = append(errs, fmt.Errorf("%s: alerts.rules.%s.threshold (%g) cannot be raised above trusted value (%g) in the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, id, *o.Threshold, baseRule.Threshold, advice))
+		}
+		if o.Hysteresis != nil && *o.Hysteresis > baseRule.HysteresisThreshold {
+			errs = append(errs, fmt.Errorf("%s: alerts.rules.%s.hysteresis (%g) cannot be raised above trusted value (%g) in the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, id, *o.Hysteresis, baseRule.HysteresisThreshold, advice))
+		}
+		if o.ConsecutiveHits != nil && *o.ConsecutiveHits > baseRule.ConsecutiveHits {
+			errs = append(errs, fmt.Errorf("%s: alerts.rules.%s.consecutive_hits (%d) cannot be raised above trusted value (%d) in the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, id, *o.ConsecutiveHits, baseRule.ConsecutiveHits, advice))
+		}
+		if sev, ok := parseSeverity(o.Severity); ok && baseRule.Severity == alert.SeverityCritical && sev == alert.SeverityWarning {
+			errs = append(errs, fmt.Errorf("%s: alerts.rules.%s.severity cannot be downgraded from %s to %s in the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, id, severityCrit, severityWarn, advice))
+		}
+	}
+	return errs
+}
+
+type untrustedRuleProbe struct {
+	Enabled *bool   `yaml:"enabled"`
+	Pattern *string `yaml:"pattern"`
 }
 
 // explicitOverrides picks out the settings whose zero value is itself the
 // override (management.read_only: false, alerts.enabled: false, any audit
-// block): in a Config they look the same as a key the file leaves out.
+// block, alert rule disabling or pattern overrides): in a Config they look the
+// same as a key the file leaves out.
 type explicitOverrides struct {
 	Audit      *yaml.Node `yaml:"audit"`
 	Management struct {
 		ReadOnly *bool `yaml:"read_only"`
 	} `yaml:"management"`
 	Alerts struct {
-		Enabled *bool `yaml:"enabled"`
+		Enabled *bool                         `yaml:"enabled"`
+		Rules   map[string]untrustedRuleProbe `yaml:"rules"`
 	} `yaml:"alerts"`
 }
 
@@ -96,6 +144,23 @@ func checkUntrustedYAML(path string, data []byte) error {
 	if en := set.Alerts.Enabled; en != nil && !*en {
 		errs = append(errs, fmt.Errorf("%s: alerts.enabled: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
 	}
+	if len(set.Alerts.Rules) > 0 {
+		ids := make([]string, 0, len(set.Alerts.Rules))
+		for id := range set.Alerts.Rules {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			r := set.Alerts.Rules[id]
+			key := ruleKey(id)
+			if r.Enabled != nil && !*r.Enabled {
+				errs = append(errs, fmt.Errorf("%s: alerts.rules.%s.enabled: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, key, advice))
+			}
+			if r.Pattern != nil {
+				errs = append(errs, fmt.Errorf("%s: alerts.rules.%s.pattern is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, key, advice))
+			}
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -114,6 +179,37 @@ func (c *Config) keepTrusted(trusted Config) {
 	c.Audit = trusted.Audit
 	c.Alerts.Notifications = trusted.Alerts.Notifications
 	c.Alerts.Enabled = c.Alerts.Enabled || trusted.Alerts.Enabled
+	if len(trusted.Alerts.RuleOverrides) > 0 {
+		if c.Alerts.RuleOverrides == nil {
+			c.Alerts.RuleOverrides = make(RuleOverrides, len(trusted.Alerts.RuleOverrides))
+		}
+		for id, trRule := range trusted.Alerts.RuleOverrides {
+			cur, exists := c.Alerts.RuleOverrides[id]
+			if !exists {
+				c.Alerts.RuleOverrides[id] = trRule
+				continue
+			}
+			if cur.Threshold == nil && trRule.Threshold != nil {
+				cur.Threshold = trRule.Threshold
+			}
+			if cur.Hysteresis == nil && trRule.Hysteresis != nil {
+				cur.Hysteresis = trRule.Hysteresis
+			}
+			if cur.ConsecutiveHits == nil && trRule.ConsecutiveHits != nil {
+				cur.ConsecutiveHits = trRule.ConsecutiveHits
+			}
+			if cur.Enabled == nil && trRule.Enabled != nil {
+				cur.Enabled = trRule.Enabled
+			}
+			if trRule.Pattern != nil {
+				cur.Pattern = trRule.Pattern
+			}
+			if cur.Severity == "" && trRule.Severity != "" {
+				cur.Severity = trRule.Severity
+			}
+			c.Alerts.RuleOverrides[id] = cur
+		}
+	}
 	// A loopback listen address is allowed, an empty one is not a choice.
 	if c.Reporting.API.Address == "" {
 		c.Reporting.API.Address = trusted.Reporting.API.Address

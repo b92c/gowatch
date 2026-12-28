@@ -2,6 +2,7 @@ package filter
 
 import (
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/b92c/gowatch/internal/docker"
@@ -126,6 +127,7 @@ func FilterContainers(containers docker.Containers, filter FilterState) docker.C
 	filtered.Host = containers.Host
 	filtered.Traces = containers.Traces
 	filtered.AWS = containers.AWS
+	filtered.HostStatuses = slices.Clone(containers.HostStatuses)
 
 	effFilter, searchLower, traceFilter := parseSearchQualifiers(filter)
 

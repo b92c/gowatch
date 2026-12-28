@@ -76,10 +76,10 @@ func TestLoadLayering(t *testing.T) {
 		{
 			name:   "a key left out keeps the earlier value even if the section appears",
 			global: "alerts:\n  enabled: false\n",
-			local:  "alerts:\n  rules:\n    high_cpu:\n      threshold: 95\n",
+			local:  "alerts:\n  rules:\n    high_cpu:\n      threshold: 75\n",
 			want: withDefaults(func(c *Config) {
 				c.Alerts.Enabled = false
-				c.Alerts.RuleOverrides = RuleOverrides{"high_cpu": {Threshold: floatPtr(95)}}
+				c.Alerts.RuleOverrides = RuleOverrides{"high_cpu": {Threshold: floatPtr(75)}}
 			}),
 		},
 		{
@@ -103,10 +103,10 @@ func TestLoadLayering(t *testing.T) {
 		{
 			name:   "rule overrides from two files combine field by field",
 			global: "alerts:\n  rules:\n    high_cpu:\n      threshold: 90\n      hysteresis: 70\n    high_mem:\n      severity: warn\n",
-			local:  "alerts:\n  rules:\n    HIGH_CPU:\n      severity: crit\n      threshold: 95\n",
+			local:  "alerts:\n  rules:\n    HIGH_CPU:\n      severity: crit\n      threshold: 80\n",
 			want: withDefaults(func(c *Config) {
 				c.Alerts.RuleOverrides = RuleOverrides{
-					"high_cpu": {Threshold: floatPtr(95), Hysteresis: floatPtr(70), Severity: "crit"},
+					"high_cpu": {Threshold: floatPtr(80), Hysteresis: floatPtr(70), Severity: "crit"},
 					"high_mem": {Severity: "warn"},
 				}
 			}),

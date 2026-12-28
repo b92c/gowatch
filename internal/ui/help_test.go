@@ -164,6 +164,30 @@ func TestHelpPageShowsRemappedKeys(t *testing.T) {
 	lineOf(t, shot, "Keyboard Shortcuts (h, Esc, x, Ctrl+Q to close)")
 }
 
+func TestHelpPageShowsEmacsKeys(t *testing.T) {
+	shot := helpScreen(t, config.KeybindingsConfig{Preset: "emacs"})
+
+	tests := []struct {
+		description string
+		keys        string
+	}{
+		{"Search by service, ID, image or log text", "/, f, Ctrl+S"},
+		{"Scroll up one line", "↑, Ctrl+P"},
+		{"Scroll down one line", "↓, Ctrl+N"},
+		{"Scroll up one page", "PgUp, Ctrl+B"},
+		{"Scroll down one page", "PgDn, Ctrl+F"},
+		{"Jump to the top", "Home, Ctrl+A"},
+		{"Jump to the bottom", "End, Ctrl+E"},
+	}
+	for _, tt := range tests {
+		row := lineOf(t, shot, tt.description)
+		keys, _, _ := strings.Cut(row, tt.description)
+		if !strings.Contains(keys, tt.keys) {
+			t.Errorf("row of %q = %q: keys do not include %q", tt.description, strings.TrimSpace(row), tt.keys)
+		}
+	}
+}
+
 func TestHelpPageUsesTheThemeColors(t *testing.T) {
 	theme := darkTheme()
 	theme.Accent = tcell.ColorRed
@@ -234,7 +258,7 @@ func TestHelpPageDoesNotPromiseFollowingOnEnd(t *testing.T) {
 		t.Errorf("scroll_bottom description = %q, want %q", got, want)
 	}
 
-	for _, cfg := range []config.KeybindingsConfig{{}, {Preset: "vim"}} {
+	for _, cfg := range []config.KeybindingsConfig{{}, {Preset: "vim"}, {Preset: "emacs"}} {
 		shot := helpScreen(t, cfg)
 		// The note sits right under the Home/End row, as three rows without keys.
 		home := rowIndexOf(shot, "Jump to the top or bottom of the panel (always active)")
@@ -268,6 +292,7 @@ func TestHelpPageDoesNotPromiseFollowingOnEnd(t *testing.T) {
 func TestHelpPageFitsEightyColumns(t *testing.T) {
 	configs := map[string]config.KeybindingsConfig{
 		"default": {},
+		"emacs":   {Preset: "emacs"},
 		"vim":     {Preset: "vim"},
 		"long key lists": {Bindings: map[string][]string{
 			"quit": {"q", "x", "ctrl+q"}, "scroll_down": {"j", "down", "n"},

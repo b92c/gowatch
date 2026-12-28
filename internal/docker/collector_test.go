@@ -624,3 +624,174 @@ func TestWatchContainersOfflineLocalWithRemoteHost(t *testing.T) {
 		t.Fatal("WatchContainers() with both local and remote unreachable = nil, want error")
 	}
 }
+
+func TestWatchContainersHostStatusesSingleAndMultiHost(t *testing.T) {
+	t.Run("single-host leaves HostStatuses nil", func(t *testing.T) {
+		saveSettings(t)
+		srv := startFakeDockerServer(t, fakeHostSpec{
+			ncpu:     2,
+			memTotal: 4 << 30,
+		})
+		localClient, err := client.New(
+			client.WithHost("tcp://"+strings.TrimPrefix(srv.URL, "http://")),
+			client.WithScheme("http"),
+			client.WithAPIVersion("1.52"),
+		)
+		if err != nil {
+			t.Fatalf("client.New() error = %v", err)
+		}
+		defer func() { _ = localClient.Close() }()
+
+		got, err := WatchContainers(context.Background(), localClient)
+		if err != nil {
+			t.Fatalf("WatchContainers() error = %v", err)
+		}
+		if got.HostStatuses != nil {
+			t.Errorf("single-host HostStatuses = %+v, want nil", got.HostStatuses)
+		}
+	})
+
+	t.Run("multi-host prepends local and preserves remote host order", func(t *testing.T) {
+		saveSettings(t)
+		localSrv := startFakeDockerServer(t, fakeHostSpec{ncpu: 2, memTotal: 4 << 30})
+		vps1Srv := startFakeDockerServer(t, fakeHostSpec{ncpu: 4, memTotal: 8 << 30})
+
+		localClient, err := client.New(
+			client.WithHost("tcp://"+strings.TrimPrefix(localSrv.URL, "http://")),
+			client.WithScheme("http"),
+			client.WithAPIVersion("1.52"),
+		)
+		if err != nil {
+			t.Fatalf("client.New() error = %v", err)
+		}
+		defer func() { _ = localClient.Close() }()
+
+		Configure(Options{
+			MaxConcurrency: 4,
+			Hosts: []HostEndpoint{
+				{Name: "vps1", Address: vps1Srv.URL},
+				{Name: "vps2", Address: "unix:///nonexistent-gowatch-vps2.sock"},
+			},
+		})
+
+		got, err := WatchContainers(context.Background(), localClient)
+		if err != nil {
+			t.Fatalf("WatchContainers() error = %v", err)
+		}
+		if len(got.HostStatuses) != 3 {
+			t.Fatalf("len(HostStatuses) = %d, want 3", len(got.HostStatuses))
+		}
+		if got.HostStatuses[0].Name != localHostDisplayName || !got.HostStatuses[0].Online || got.HostStatuses[0].Error != "" {
+			t.Errorf("HostStatuses[0] = %+v, want online local", got.HostStatuses[0])
+		}
+		if got.HostStatuses[1].Name != "vps1" || !got.HostStatuses[1].Online || got.HostStatuses[1].Error != "" {
+			t.Errorf("HostStatuses[1] = %+v, want online vps1", got.HostStatuses[1])
+		}
+		if got.HostStatuses[2].Name != "vps2" || got.HostStatuses[2].Online || got.HostStatuses[2].Error == "" {
+			t.Errorf("HostStatuses[2] = %+v, want offline vps2 with error", got.HostStatuses[2])
+		}
+	})
+
+	t.Run("multi-host does not duplicate local when configured explicitly", func(t *testing.T) {
+		saveSettings(t)
+		localSrv := startFakeDockerServer(t, fakeHostSpec{ncpu: 2, memTotal: 4 << 30})
+		remoteSrv := startFakeDockerServer(t, fakeHostSpec{ncpu: 4, memTotal: 8 << 30})
+
+		localClient, err := client.New(
+			client.WithHost("tcp://"+strings.TrimPrefix(localSrv.URL, "http://")),
+			client.WithScheme("http"),
+			client.WithAPIVersion("1.52"),
+		)
+		if err != nil {
+			t.Fatalf("client.New() error = %v", err)
+		}
+		defer func() { _ = localClient.Close() }()
+
+		Configure(Options{
+			MaxConcurrency: 4,
+			Hosts: []HostEndpoint{
+				{Name: localHostDisplayName, Address: remoteSrv.URL},
+			},
+		})
+
+		got, err := WatchContainers(context.Background(), localClient)
+		if err != nil {
+			t.Fatalf("WatchContainers() error = %v", err)
+		}
+		if len(got.HostStatuses) != 1 || got.HostStatuses[0].Name != localHostDisplayName {
+			t.Errorf("HostStatuses = %+v, want single %q entry", got.HostStatuses, localHostDisplayName)
+		}
+	})
+
+	t.Run("local offline with online empty remote and offline remote succeeds", func(t *testing.T) {
+		saveSettings(t)
+		emptyRemoteSrv := startFakeDockerServer(t, fakeHostSpec{
+			ncpu:       6,
+			memTotal:   12 << 30,
+			containers: []container.Summary{},
+		})
+
+		offlineLocal, err := client.New(client.WithHost("unix:///nonexistent-gowatch-local.sock"))
+		if err != nil {
+			t.Fatalf("client.New() error = %v", err)
+		}
+		defer func() { _ = offlineLocal.Close() }()
+
+		Configure(Options{
+			MaxConcurrency: 4,
+			Hosts: []HostEndpoint{
+				{Name: "vps-empty", Address: emptyRemoteSrv.URL},
+				{Name: "vps-down", Address: "unix:///nonexistent-gowatch-down.sock"},
+			},
+		})
+
+		got, err := WatchContainers(context.Background(), offlineLocal)
+		if err != nil {
+			t.Fatalf("WatchContainers() error = %v, want nil when a remote host is online with 0 containers", err)
+		}
+		if len(got.C) != 0 {
+			t.Errorf("len(got.C) = %d, want 0", len(got.C))
+		}
+		if got.Host.CPUCount != 6 || got.Host.MemTotal != 12<<30 {
+			t.Errorf("got.Host = %+v, want CPUCount=6 MemTotal=%d", got.Host, int64(12<<30))
+		}
+		if len(got.HostStatuses) != 3 {
+			t.Fatalf("len(got.HostStatuses) = %d, want 3", len(got.HostStatuses))
+		}
+		if got.HostStatuses[0].Name != localHostDisplayName || got.HostStatuses[0].Online || got.HostStatuses[0].Error == "" {
+			t.Errorf("HostStatuses[0] = %+v, want offline local", got.HostStatuses[0])
+		}
+		if got.HostStatuses[1].Name != "vps-empty" || !got.HostStatuses[1].Online || got.HostStatuses[1].Error != "" {
+			t.Errorf("HostStatuses[1] = %+v, want online vps-empty", got.HostStatuses[1])
+		}
+		if got.HostStatuses[2].Name != "vps-down" || got.HostStatuses[2].Online || got.HostStatuses[2].Error == "" {
+			t.Errorf("HostStatuses[2] = %+v, want offline vps-down", got.HostStatuses[2])
+		}
+	})
+
+	t.Run("all hosts offline returns combined error", func(t *testing.T) {
+		saveSettings(t)
+		offlineLocal, err := client.New(client.WithHost("unix:///nonexistent-gowatch-local.sock"))
+		if err != nil {
+			t.Fatalf("client.New() error = %v", err)
+		}
+		defer func() { _ = offlineLocal.Close() }()
+
+		Configure(Options{
+			MaxConcurrency: 4,
+			Hosts: []HostEndpoint{
+				{Name: "vps1", Address: "unix:///nonexistent-gowatch-vps1.sock"},
+				{Name: "vps2", Address: "unix:///nonexistent-gowatch-vps2.sock"},
+			},
+		})
+
+		_, err = WatchContainers(context.Background(), offlineLocal)
+		if err == nil {
+			t.Fatal("WatchContainers() = nil, want combined error")
+		}
+		errMsg := err.Error()
+		if !strings.Contains(errMsg, "vps1") || !strings.Contains(errMsg, "vps2") {
+			t.Errorf("combined error %q missing remote host names", errMsg)
+		}
+	})
+}

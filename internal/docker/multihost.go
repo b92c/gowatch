@@ -35,6 +35,21 @@ type HostEndpoint struct {
 	Address string
 }
 
+// HostStatus describes the reachability and latest collection error of a
+// configured Docker host.
+type HostStatus struct {
+	Name   string
+	Error  string
+	Online bool
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 type namedHostClient struct {
 	client *client.Client
 	name   string
@@ -129,6 +144,18 @@ func (m *MultiHostManager) HostNames() []string {
 // Each container's Service is prefixed with "<host>/" and its Labels map
 // includes "gowatch.host": "<host>".
 func (m *MultiHostManager) CollectFromHosts(ctx context.Context) ([]Container, []alert.ContainerEvaluatorData, metrics.HostInfo, error) {
+	allContainers, allEvalData, aggHost, _, err := m.CollectFromHostsWithStatus(ctx)
+	return allContainers, allEvalData, aggHost, err
+}
+
+// CollectFromHostsWithStatus polls all configured hosts concurrently and returns
+// the combined containers, alert evaluation inputs, aggregated host info, and
+// per-host status in configured host order.
+func (m *MultiHostManager) CollectFromHostsWithStatus(ctx context.Context) ([]Container, []alert.ContainerEvaluatorData, metrics.HostInfo, []HostStatus, error) {
+	if m == nil {
+		return nil, nil, metrics.HostInfo{}, nil, nil
+	}
+
 	type hostResult struct {
 		err        error
 		containers []Container
@@ -160,8 +187,14 @@ func (m *MultiHostManager) CollectFromHosts(ctx context.Context) ([]Container, [
 		aggHost       metrics.HostInfo
 		errs          []error
 	)
+	statuses := make([]HostStatus, len(m.hosts))
 
-	for _, r := range results {
+	for i, r := range results {
+		statuses[i] = HostStatus{
+			Name:   m.hosts[i].name,
+			Error:  errString(r.err),
+			Online: r.err == nil,
+		}
 		if r.err != nil {
 			errs = append(errs, r.err)
 		}
@@ -172,7 +205,7 @@ func (m *MultiHostManager) CollectFromHosts(ctx context.Context) ([]Container, [
 		aggHost.MemFree += r.hostInfo.MemFree
 	}
 
-	return allContainers, allEvalData, aggHost, errors.Join(errs...)
+	return allContainers, allEvalData, aggHost, statuses, errors.Join(errs...)
 }
 
 func (m *MultiHostManager) collectHost(ctx context.Context, host namedHostClient) ([]Container, []alert.ContainerEvaluatorData, metrics.HostInfo, error) {

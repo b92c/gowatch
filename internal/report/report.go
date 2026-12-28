@@ -500,6 +500,9 @@ func RenderPrometheusMetrics(snap Snapshot) string {
 	writePromHeader(&b, "gowatch_self_collection_errors_total", "Total number of failed metric collection cycles.", "counter")
 	fmt.Fprintf(&b, "gowatch_self_collection_errors_total %d\n", snap.SelfMetrics.CollectionErrorsTotal)
 
+	writePromHeader(&b, "gowatch_self_audit_write_errors_total", "Total number of audit log file write errors.", "counter")
+	fmt.Fprintf(&b, "gowatch_self_audit_write_errors_total %d\n", snap.SelfMetrics.AuditWriteErrorsTotal)
+
 	return b.String()
 }
 

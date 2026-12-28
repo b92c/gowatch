@@ -360,3 +360,40 @@ func TestSaveAndLoadFilterState(t *testing.T) {
 		t.Errorf("loaded state = %+v, want %+v", got, want)
 	}
 }
+
+func TestFilterContainersPreservesHostStatuses(t *testing.T) {
+	statuses := []docker.HostStatus{
+		{Name: "local", Error: "daemon down", Online: false},
+		{Name: "vps", Error: "", Online: true},
+	}
+
+	cnts := searchFixture()
+	cnts.HostStatuses = statuses
+
+	fs := NewFilterState()
+	fs.SetSearch("nothing-matches")
+
+	got := FilterContainers(cnts, fs)
+	if len(got.C) != 0 {
+		t.Fatalf("len(got.C) = %d, want 0", len(got.C))
+	}
+	if len(got.HostStatuses) != len(statuses) {
+		t.Fatalf("len(got.HostStatuses) = %d, want %d", len(got.HostStatuses), len(statuses))
+	}
+	for i := range statuses {
+		if got.HostStatuses[i] != statuses[i] {
+			t.Errorf("got.HostStatuses[%d] = %+v, want %+v", i, got.HostStatuses[i], statuses[i])
+		}
+	}
+
+	statuses[1].Online = false
+	if !got.HostStatuses[1].Online {
+		t.Error("FilterContainers did not clone HostStatuses; mutation to input affected output")
+	}
+
+	cntsNil := searchFixture()
+	gotNil := FilterContainers(cntsNil, fs)
+	if gotNil.HostStatuses != nil {
+		t.Errorf("gotNil.HostStatuses = %+v, want nil", gotNil.HostStatuses)
+	}
+}
