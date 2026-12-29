@@ -429,7 +429,7 @@ gowatch mcp --allow-mutations
 | --- | --- |
 | `list_hosts` | List local and configured remote Docker hosts with reachability and container counts. |
 | `list_containers` | List monitored containers with resource metrics, filterable by `host`, `status`, `search`, `label_key`, and `label_value`. |
-| `get_container_logs` | Retrieve sanitized recent log lines with optional `tail`, `level`, and `search` filters. |
+| `get_container_logs` | Retrieve sanitized recent log lines of a running or stopped container, read live from Docker, with optional `tail`, `level`, and `search` filters (filters search the newest 2000 lines). |
 | `inspect_container` | Inspect container state, image, ports, mounts, networks, limits, and `env_keys` (values redacted). |
 | `get_alerts` | List current alerts, filterable by `status`, `severity`, and `host`. |
 | `get_system_resources` | Return host CPU/memory info, aggregate container counts/usage, host statuses, and self-metrics. |
