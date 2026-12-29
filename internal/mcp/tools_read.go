@@ -20,6 +20,9 @@ const (
 	maxTraceLimit     = 200
 	defaultAuditLimit = 50
 	maxAuditLimit     = 200
+	// filteredLogWindow is how many of the newest log lines the level and
+	// search filters look at when logs are fetched live.
+	filteredLogWindow = 2000
 )
 
 type emptyInput struct{}
@@ -178,7 +181,7 @@ func (s *Server) registerReadTools() {
 
 	sdkmcp.AddTool(s.mcpServer, &sdkmcp.Tool{
 		Name:        "get_container_logs",
-		Description: "Retrieve sanitized recent log lines for a container, with optional tail, level, and search filters.",
+		Description: "Retrieve sanitized recent log lines for a running or stopped container, with optional tail, level, and search filters. Filters search the newest 2000 lines.",
 		Annotations: ro,
 	}, s.handleGetContainerLogs)
 
@@ -372,10 +375,17 @@ func (s *Server) handleGetContainerLogs(ctx context.Context, _ *sdkmcp.CallToolR
 		tail = s.opts.MaxLogLines
 	}
 
+	levelFilter := parseLevelFilter(in.Level)
+	searchFilter := strings.ToLower(strings.TrimSpace(in.Search))
+
 	var rawLines []string
 	var err error
 	if s.logsProvider != nil {
-		rawLines, err = s.logsProvider.ContainerLogs(ctx, host, id, tail)
+		fetch := tail
+		if levelFilter != "" || searchFilter != "" {
+			fetch = max(tail, filteredLogWindow)
+		}
+		rawLines, err = s.logsProvider.ContainerLogs(ctx, host, id, fetch)
 	} else {
 		var snap docker.Containers
 		snap, err = s.getSnapshot(ctx, false)
@@ -392,9 +402,6 @@ func (s *Server) handleGetContainerLogs(ctx context.Context, _ *sdkmcp.CallToolR
 	if err != nil {
 		return nil, getContainerLogsOutput{}, err
 	}
-
-	levelFilter := parseLevelFilter(in.Level)
-	searchFilter := strings.ToLower(strings.TrimSpace(in.Search))
 
 	filtered := make([]string, 0, len(rawLines))
 	for _, line := range rawLines {
@@ -457,27 +464,23 @@ func parseLevelFilter(level string) string {
 	}
 }
 
+// capLinesBytes keeps the newest lines that fit in maxBytes. When not even the
+// last line fits, it returns the beginning of that line.
 func capLinesBytes(lines []string, maxBytes int) ([]string, bool) {
 	if maxBytes <= 0 || len(lines) == 0 {
 		return lines, false
 	}
 	total := 0
-	for i, line := range lines {
-		next := total + len(line) + 1
-		if next > maxBytes {
-			remaining := maxBytes - total
-			if remaining > 0 {
-				trunc, _ := TruncateBytes(line, remaining)
-				out := make([]string, 0, i+1)
-				out = append(out, lines[:i]...)
-				if trunc != "" {
-					out = append(out, trunc)
-				}
-				return out, true
-			}
-			return lines[:i], true
+	for i := len(lines) - 1; i >= 0; i-- {
+		total += len(lines[i]) + 1
+		if total <= maxBytes {
+			continue
 		}
-		total = next
+		if i < len(lines)-1 {
+			return lines[i+1:], true
+		}
+		trunc, _ := TruncateBytes(lines[i], maxBytes)
+		return []string{trunc}, true
 	}
 	return lines, false
 }

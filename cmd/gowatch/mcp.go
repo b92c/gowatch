@@ -170,6 +170,7 @@ func runMCP(args []string, stdout, stderr io.Writer) int {
 			return docker.WatchContainers(ctx, apiClient)
 		}),
 		mgr,
+		mcp.WithLogsProvider(docker.NewLogsFetcher(apiClient)),
 	)
 	if err != nil {
 		fmt.Fprintf(stderr, "gowatch mcp: %v\n", err)
