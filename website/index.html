@@ -11,12 +11,16 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="GoWatch — Real-time Docker &amp; SSH Observability">
   <meta property="og:description" content="Single lightweight Go binary for real-time Docker, Multi-Host SSH, log aggregation, alerting, and in-TUI container management.">
-  <meta property="og:url" content="https://github.com/b92c/gowatch">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:url" content="https://gowatch.b92c.dev">
+  <meta property="og:image" content="https://gowatch.b92c.dev/assets/gowatch-icon.png">
+  <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="GoWatch — Real-time Docker &amp; SSH Observability">
   <meta name="twitter:description" content="Monitor containers, stream logs, inspect traces, and manage Docker hosts over SSH directly from your terminal.">
+  <meta name="twitter:image" content="https://gowatch.b92c.dev/assets/gowatch-icon.png">
 
-  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="./assets/gowatch-icon-128.png">
+  <link rel="apple-touch-icon" sizes="512x512" href="./assets/gowatch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -31,11 +35,7 @@
     <div class="container header-inner">
       <a href="#top" class="brand" aria-label="GoWatch home">
         <span class="brand-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
-            <rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="#0d1117" stroke="#56d4dd" stroke-width="2"/>
-            <path d="M9.5 11.5L15 16L9.5 20.5" stroke="#56d4dd" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-            <line x1="17" y1="20.5" x2="22.5" y2="20.5" stroke="#58a6ff" stroke-width="2.6" stroke-linecap="round"/>
-          </svg>
+          <img src="./assets/gowatch-icon-128.png" alt="" width="32" height="32" class="brand-mascot">
         </span>
         <span class="brand-name">gowatch</span>
         <span class="version-badge">v0.5.0</span>
@@ -645,7 +645,10 @@ docker compose up</code></pre>
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <span class="brand-name">gowatch</span>
+        <div class="footer-brand-row">
+          <img src="./assets/gowatch-icon-128.png" alt="" width="28" height="28" class="brand-mascot" loading="lazy">
+          <span class="brand-name">gowatch</span>
+        </div>
         <p class="footer-copy">Open source terminal observability for Docker &amp; SSH · Released under the MIT License.</p>
       </div>
 

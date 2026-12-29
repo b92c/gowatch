@@ -138,6 +138,19 @@ kbd {
   display: inline-flex;
 }
 
+.brand-mascot {
+  border-radius: 7px;
+  border: 1px solid rgba(86, 212, 221, 0.35);
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.footer-brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .brand-name {
   font-family: var(--font-mono);
   font-size: 1.05rem;
@@ -632,6 +645,16 @@ kbd {
 .tab-panels > [role="tabpanel"] {
   grid-area: 1 / 1;
   min-width: 0;
+}
+
+.tab-panels > [role="tabpanel"][hidden] {
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tab-panels > [role="tabpanel"]:not([hidden]) {
+  position: relative;
+  z-index: 1;
 }
 
 .tab-panel-body {

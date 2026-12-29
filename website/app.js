@@ -82,8 +82,12 @@ document.querySelectorAll('[data-tabs]').forEach(initTabs);
 
 async function copyText(text) {
   if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall through to legacy textarea copy when Clipboard API is denied.
+    }
   }
 
   const textarea = document.createElement('textarea');
@@ -123,10 +127,21 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
   });
 });
 
-function detectPlatform() {
+async function detectPlatform() {
   const ua = navigator.userAgent.toLowerCase();
   const platform = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
-  const isArm = ua.includes('arm64') || ua.includes('aarch64') || platform.includes('arm');
+  let arch = '';
+
+  if (navigator.userAgentData?.getHighEntropyValues) {
+    try {
+      const hints = await navigator.userAgentData.getHighEntropyValues(['architecture']);
+      arch = (hints?.architecture || '').toLowerCase();
+    } catch {
+      // Ignore user-agent hint errors and fall back to UA string.
+    }
+  }
+
+  const isArm = arch.includes('arm') || ua.includes('arm64') || ua.includes('aarch64') || platform.includes('arm');
 
   if (platform.includes('win') || ua.includes('windows')) {
     return isArm ? 'windows-arm64' : 'windows-amd64';
@@ -140,8 +155,8 @@ function detectPlatform() {
   return null;
 }
 
-const detected = detectPlatform();
-if (detected) {
+detectPlatform().then((detected) => {
+  if (!detected) return;
   const card = document.querySelector(`[data-platform="${detected}"]`);
   if (card) {
     card.classList.add('is-recommended');
@@ -150,4 +165,4 @@ if (detected) {
     badge.textContent = 'Recommended';
     card.appendChild(badge);
   }
-}
+});
