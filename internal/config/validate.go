@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -34,6 +35,12 @@ const (
 	maxAlertPatternASTDepth = 32
 	maxAlertPatternASTNodes = 512
 	maxAlertPatternProgInst = 1000
+	minMCPCacheTTL          = 0 * time.Second
+	maxMCPCacheTTL          = 60 * time.Second
+	minMCPMaxLogLines       = 1
+	maxMCPMaxLogLines       = 500
+	minMCPMaxResponseBytes  = 4096
+	maxMCPMaxResponseBytes  = 1048576
 )
 
 var awsRegionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
@@ -77,6 +84,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.Layout.validate()...)
 	errs = append(errs, c.Performance.validate(c.RefreshInterval)...)
 	errs = append(errs, c.Management.validate()...)
+	errs = append(errs, c.MCP.validate()...)
 	errs = append(errs, validateHosts(c.Hosts)...)
 
 	return errors.Join(errs...)
@@ -93,6 +101,28 @@ func (m ManagementConfig) validate() []error {
 	shell := strings.TrimSpace(m.DefaultShell)
 	if shell == "" || !strings.HasPrefix(shell, "/") || hasWhitespaceOrControl(shell) {
 		errs = append(errs, fmt.Errorf("management.default_shell must be an absolute path without whitespace or control characters, got %q", m.DefaultShell))
+	}
+	return errs
+}
+
+func (m MCPConfig) validate() []error {
+	var errs []error
+	switch strings.ToLower(strings.TrimSpace(m.Transport)) {
+	case "stdio", "http":
+	default:
+		errs = append(errs, fmt.Errorf("mcp.transport must be stdio or http, got %q", m.Transport))
+	}
+	if _, _, err := net.SplitHostPort(m.Address); err != nil {
+		errs = append(errs, fmt.Errorf("mcp.address must be a valid host:port, got %q: %w", m.Address, err))
+	}
+	if m.MaxLogLines < minMCPMaxLogLines || m.MaxLogLines > maxMCPMaxLogLines {
+		errs = append(errs, fmt.Errorf("mcp.max_log_lines must be between %d and %d, got %d", minMCPMaxLogLines, maxMCPMaxLogLines, m.MaxLogLines))
+	}
+	if m.MaxResponseBytes < minMCPMaxResponseBytes || m.MaxResponseBytes > maxMCPMaxResponseBytes {
+		errs = append(errs, fmt.Errorf("mcp.max_response_bytes must be between %d and %d, got %d", minMCPMaxResponseBytes, maxMCPMaxResponseBytes, m.MaxResponseBytes))
+	}
+	if m.CacheTTL < minMCPCacheTTL || m.CacheTTL > maxMCPCacheTTL {
+		errs = append(errs, fmt.Errorf("mcp.cache_ttl must be between %s and %s, got %s", minMCPCacheTTL, maxMCPCacheTTL, m.CacheTTL))
 	}
 	return errs
 }

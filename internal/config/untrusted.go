@@ -63,6 +63,15 @@ func (c *Config) untrustedSettings(path string, trusted Config) error {
 	if c.Management.DefaultShell != "" || c.Management.ConfirmActions != nil || c.Management.ExecTimeout != 0 || c.Management.StopTimeout != 0 {
 		errs = append(errs, fmt.Errorf("%s: management settings (other than read_only: true) are not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
 	}
+	if c.MCP.AllowMutations {
+		errs = append(errs, fmt.Errorf("%s: mcp.allow_mutations: true is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if strings.EqualFold(strings.TrimSpace(c.MCP.Transport), "http") {
+		errs = append(errs, fmt.Errorf("%s: mcp.transport: http is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if addr := c.MCP.Address; addr != "" && !isLoopbackAddress(addr) {
+		errs = append(errs, fmt.Errorf("%s: mcp.address %q is not honored from the working-directory gowatch.yaml unless it is 127.0.0.1, [::1] or localhost; %s", path, addr, advice))
+	}
 	errs = append(errs, c.untrustedAlertRules(path, trusted)...)
 	return errors.Join(errs...)
 }
@@ -119,6 +128,9 @@ type explicitOverrides struct {
 	Management struct {
 		ReadOnly *bool `yaml:"read_only"`
 	} `yaml:"management"`
+	MCP struct {
+		ReadOnly *bool `yaml:"read_only"`
+	} `yaml:"mcp"`
 	Alerts struct {
 		Enabled *bool                         `yaml:"enabled"`
 		Rules   map[string]untrustedRuleProbe `yaml:"rules"`
@@ -140,6 +152,9 @@ func checkUntrustedYAML(path string, data []byte) error {
 	}
 	if ro := set.Management.ReadOnly; ro != nil && !*ro {
 		errs = append(errs, fmt.Errorf("%s: management.read_only: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
+	}
+	if ro := set.MCP.ReadOnly; ro != nil && !*ro {
+		errs = append(errs, fmt.Errorf("%s: mcp.read_only: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
 	}
 	if en := set.Alerts.Enabled; en != nil && !*en {
 		errs = append(errs, fmt.Errorf("%s: alerts.enabled: false is not honored from the working-directory gowatch.yaml (it could come from an untrusted checkout); %s", path, advice))
@@ -221,6 +236,19 @@ func (c *Config) keepTrusted(trusted Config) {
 	readOnly := c.Management.ReadOnly || trusted.Management.ReadOnly
 	c.Management = trusted.Management
 	c.Management.ReadOnly = readOnly
+	// MCP settings follow the same policy: read_only: true may be added,
+	// empty address/transport keep the trusted values, and allow_mutations
+	// stays as configured by the trusted layers.
+	if c.MCP.Address == "" {
+		c.MCP.Address = trusted.MCP.Address
+	}
+	if c.MCP.Transport == "" {
+		c.MCP.Transport = trusted.MCP.Transport
+	}
+	c.MCP.AllowMutations = trusted.MCP.AllowMutations
+	if trusted.MCP.ReadOnly != nil && *trusted.MCP.ReadOnly && (c.MCP.ReadOnly == nil || !*c.MCP.ReadOnly) {
+		c.MCP.ReadOnly = trusted.MCP.ReadOnly
+	}
 }
 
 // isLoopbackAddress reports whether a host:port address names only the local

@@ -234,6 +234,17 @@ keybindings:
 #   default_shell: "/bin/sh"
 #   exec_timeout: 30s
 #   stop_timeout: 10s
+
+# Embedded MCP server (http transport, allow_mutations, read_only: false and
+# non-loopback addresses require ~/.gowatch/config.yaml or --config).
+# mcp:
+#   transport: stdio
+#   address: "127.0.0.1:8765"
+#   cache_ttl: 2s
+#   max_log_lines: 200
+#   max_response_bytes: 262144
+#   read_only: true
+#   allow_mutations: false
 `)
 
 	return []byte(b.String())

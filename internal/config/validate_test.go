@@ -306,3 +306,57 @@ func TestValidateSecurityHardening(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateMCPConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(*Config)
+		wantErr []string
+	}{
+		{name: "stdio transport valid", mutate: func(c *Config) { c.MCP.Transport = "stdio" }},
+		{name: "http transport valid case-insensitive", mutate: func(c *Config) { c.MCP.Transport = " HTTP " }},
+		{name: "invalid transport", mutate: func(c *Config) { c.MCP.Transport = "sse" }, wantErr: []string{"mcp.transport", "sse"}},
+		{name: "empty transport", mutate: func(c *Config) { c.MCP.Transport = "" }, wantErr: []string{"mcp.transport"}},
+
+		{name: "ipv4 address valid", mutate: func(c *Config) { c.MCP.Address = "127.0.0.1:8765" }},
+		{name: "ipv6 address valid", mutate: func(c *Config) { c.MCP.Address = "[::1]:8765" }},
+		{name: "address missing port", mutate: func(c *Config) { c.MCP.Address = "127.0.0.1" }, wantErr: []string{"mcp.address"}},
+		{name: "empty address", mutate: func(c *Config) { c.MCP.Address = "" }, wantErr: []string{"mcp.address"}},
+
+		{name: "max_log_lines at minimum", mutate: func(c *Config) { c.MCP.MaxLogLines = 1 }},
+		{name: "max_log_lines at maximum", mutate: func(c *Config) { c.MCP.MaxLogLines = 500 }},
+		{name: "max_log_lines below minimum", mutate: func(c *Config) { c.MCP.MaxLogLines = 0 }, wantErr: []string{"mcp.max_log_lines"}},
+		{name: "max_log_lines above maximum", mutate: func(c *Config) { c.MCP.MaxLogLines = 501 }, wantErr: []string{"mcp.max_log_lines"}},
+
+		{name: "max_response_bytes at minimum", mutate: func(c *Config) { c.MCP.MaxResponseBytes = 4096 }},
+		{name: "max_response_bytes at maximum", mutate: func(c *Config) { c.MCP.MaxResponseBytes = 1048576 }},
+		{name: "max_response_bytes below minimum", mutate: func(c *Config) { c.MCP.MaxResponseBytes = 4095 }, wantErr: []string{"mcp.max_response_bytes"}},
+		{name: "max_response_bytes above maximum", mutate: func(c *Config) { c.MCP.MaxResponseBytes = 1048577 }, wantErr: []string{"mcp.max_response_bytes"}},
+
+		{name: "cache_ttl at zero", mutate: func(c *Config) { c.MCP.CacheTTL = 0 }},
+		{name: "cache_ttl at maximum", mutate: func(c *Config) { c.MCP.CacheTTL = 60 * time.Second }},
+		{name: "cache_ttl negative", mutate: func(c *Config) { c.MCP.CacheTTL = -time.Second }, wantErr: []string{"mcp.cache_ttl"}},
+		{name: "cache_ttl above maximum", mutate: func(c *Config) { c.MCP.CacheTTL = 61 * time.Second }, wantErr: []string{"mcp.cache_ttl"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := Default()
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			if len(tt.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("Validate() error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Validate() = nil, want error containing %v", tt.wantErr)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
+			}
+		})
+	}
+}

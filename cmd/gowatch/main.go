@@ -25,6 +25,9 @@ import (
 // otlpShutdownTimeout bounds how long the OTLP receiver may take to stop.
 const otlpShutdownTimeout = 2 * time.Second
 
+// version is overridden at build time via -ldflags "-X main.version=...".
+var version = "dev"
+
 type cliOptions struct {
 	configPath         string
 	theme              string
@@ -67,9 +70,55 @@ func themeFor(cfg config.ThemeConfig, flagName string) (ui.Theme, error) {
 	return ui.ResolveTheme(cfg)
 }
 
+// initRuntime configures audit logging, creates the Docker client, applies
+// global docker collector options, and constructs the management Manager.
+func initRuntime(cfg *config.Config) (*client.Client, *docker.Manager, error) {
+	if cfg.Audit.Enabled || cfg.Audit.LogFile != "" || cfg.Audit.Debug {
+		audit.Global().Configure(cfg.Audit.LogFile, cfg.Audit.Debug)
+	}
+
+	apiClient, err := client.New(client.FromEnv)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create Docker client: %w", err)
+	}
+
+	hosts := make([]docker.HostEndpoint, len(cfg.Hosts))
+	for i, h := range cfg.Hosts {
+		hosts[i] = docker.HostEndpoint{Name: h.Name, Address: h.Address}
+	}
+
+	docker.Configure(docker.Options{
+		LogTailLines:         cfg.Logs.TailLines,
+		HistoryMaxPoints:     cfg.History.MaxPoints,
+		MaxConcurrency:       cfg.Performance.MaxConcurrency,
+		IncludeAllContainers: len(cfg.Filters.Status) > 0,
+		AlertRules:           cfg.Alerts.Rules(),
+		Hosts:                hosts,
+		AWS: aws.Options{
+			Region:      cfg.AWS.Region,
+			EndpointURL: cfg.AWS.EndpointURL,
+			Enabled:     cfg.AWS.EnabledOverride(),
+		},
+	})
+
+	mgr := docker.NewManager(apiClient, docker.ManagerOptions{
+		DefaultShell:   cfg.Management.DefaultShell,
+		ExecTimeout:    cfg.Management.ExecTimeout,
+		StopTimeout:    cfg.Management.StopTimeout,
+		ReadOnly:       cfg.Management.ReadOnly,
+		ConfirmActions: cfg.Management.ConfirmActionsEnabled(),
+	})
+
+	return apiClient, mgr, nil
+}
+
 // run is main without the process exit, so deferred cleanup always happens. It
 // returns the process exit code.
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "mcp" {
+		return runMCP(args[1:], stdout, stderr)
+	}
+
 	opts, err := parseFlags(args, stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -116,35 +165,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ctx := context.Background()
-	apiClient, err := client.New(client.FromEnv)
+	apiClient, mgr, err := initRuntime(cfg)
 	if err != nil {
-		fmt.Fprintf(stderr, "gowatch: failed to create Docker client: %v\n", err)
+		fmt.Fprintf(stderr, "gowatch: %v\n", err)
 		return 1
 	}
 	defer apiClient.Close()
-
-	if cfg.Audit.Enabled || cfg.Audit.LogFile != "" || cfg.Audit.Debug {
-		audit.Global().Configure(cfg.Audit.LogFile, cfg.Audit.Debug)
-	}
-
-	hosts := make([]docker.HostEndpoint, len(cfg.Hosts))
-	for i, h := range cfg.Hosts {
-		hosts[i] = docker.HostEndpoint{Name: h.Name, Address: h.Address}
-	}
-
-	docker.Configure(docker.Options{
-		LogTailLines:         cfg.Logs.TailLines,
-		HistoryMaxPoints:     cfg.History.MaxPoints,
-		MaxConcurrency:       cfg.Performance.MaxConcurrency,
-		IncludeAllContainers: len(cfg.Filters.Status) > 0,
-		AlertRules:           cfg.Alerts.Rules(),
-		Hosts:                hosts,
-		AWS: aws.Options{
-			Region:      cfg.AWS.Region,
-			EndpointURL: cfg.AWS.EndpointURL,
-			Enabled:     cfg.AWS.EnabledOverride(),
-		},
-	})
 
 	dispatcher := notify.NewDispatcher(notify.Options{
 		WebhookURL:        cfg.Alerts.Notifications.WebhookURL,
@@ -213,14 +239,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if cfg.Filters.Persist && homeDir != "" {
 		filterPersistPath = filepath.Join(homeDir, ".gowatch", "filter_state.json")
 	}
-
-	mgr := docker.NewManager(apiClient, docker.ManagerOptions{
-		DefaultShell:   cfg.Management.DefaultShell,
-		ExecTimeout:    cfg.Management.ExecTimeout,
-		StopTimeout:    cfg.Management.StopTimeout,
-		ReadOnly:       cfg.Management.ReadOnly,
-		ConfirmActions: cfg.Management.ConfirmActionsEnabled(),
-	})
 
 	dashboard := ui.NewDashboardWithOptions(ui.Options{
 		Theme:             &theme,
