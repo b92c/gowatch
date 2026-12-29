@@ -138,6 +138,19 @@ kbd {
   display: inline-flex;
 }
 
+.brand-mascot {
+  border-radius: 7px;
+  border: 1px solid rgba(86, 212, 221, 0.35);
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.footer-brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .brand-name {
   font-family: var(--font-mono);
   font-size: 1.05rem;
