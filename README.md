@@ -379,6 +379,150 @@ The `vim` preset adds `j`, `k`, `g`, `G`, `Ctrl+D` and `Ctrl+U`. The `emacs` pre
 
 ---
 
+## MCP Server
+
+GoWatch includes a built-in Model Context Protocol (MCP) server via `gowatch mcp`, exposing Docker observability data and optional container lifecycle controls over **stdio** (default) or **Streamable HTTP**.
+
+### Usage
+
+```bash
+# Default stdio transport (read-only)
+gowatch mcp
+
+# Use an explicit configuration file (for example, with SSH remote hosts)
+gowatch mcp --config ~/.gowatch/config.yaml
+
+# Optional Streamable HTTP transport (loopback by default)
+gowatch mcp --transport http --addr 127.0.0.1:8765
+
+# Non-loopback HTTP requires a bearer token in GOWATCH_MCP_TOKEN
+export GOWATCH_MCP_TOKEN="your-secret-token"
+gowatch mcp --transport http --addr 0.0.0.0:8765
+
+# Opt in to the 4 container mutation tools
+gowatch mcp --allow-mutations
+```
+
+### CLI Flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--config <file>` | _(none)_ | Path to a YAML configuration file (useful for multi-host/SSH setups). |
+| `--transport <mode>` | `stdio` | Transport mode: `stdio` or `http` (Streamable HTTP). |
+| `--addr <host:port>` | `127.0.0.1:8765` | Listen address when `--transport http` is used. |
+| `--allow-mutations` | `false` | Explicitly enable the 4 container mutation tools (requires writable Docker manager). |
+| `--read-only` | `true` | Force read-only mode, disabling all mutating tools. |
+| `--cache-ttl <duration>` | `2s` | Snapshot cache TTL across repeated read requests. |
+
+### Security Defaults
+
+- **Read-only by default**: Only the 12 read-only tools are registered unless `--allow-mutations` is explicitly passed and read-only mode is disabled.
+- **No arbitrary exec or image builds/deletes**: Tools such as `exec`, `image_build`, and `image_remove` are never exposed over MCP.
+- **Secret redaction**: `inspect_container` returns only sorted, deduplicated environment variable key names (`env_keys`); values are never exposed.
+- **Sanitized output**: Log lines and snapshot resources strip ANSI escape sequences and control characters (preserving `\n` and `\t`), and truncate on valid UTF-8 boundaries.
+- **HTTP guardrails**: Loopback listeners enforce loopback `Host` and `Origin` checks to prevent DNS-rebinding attacks. Binding to any non-loopback address fails closed unless `GOWATCH_MCP_TOKEN` is set, and responses include `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+- **Audit trail**: Tool calls and denied mutation attempts are recorded in GoWatch's audit log and visible via `get_audit_log`.
+
+### Read-Only Tools (12)
+
+| Tool | Description |
+| --- | --- |
+| `list_hosts` | List local and configured remote Docker hosts with reachability and container counts. |
+| `list_containers` | List monitored containers with resource metrics, filterable by `host`, `status`, `search`, `label_key`, and `label_value`. |
+| `get_container_logs` | Retrieve sanitized recent log lines with optional `tail`, `level`, and `search` filters. |
+| `inspect_container` | Inspect container state, image, ports, mounts, networks, limits, and `env_keys` (values redacted). |
+| `get_alerts` | List current alerts, filterable by `status`, `severity`, and `host`. |
+| `get_system_resources` | Return host CPU/memory info, aggregate container counts/usage, host statuses, and self-metrics. |
+| `list_traces` | List correlated distributed traces, filterable by `service`, `has_error`, and `limit`. |
+| `get_trace` | Fetch a single distributed trace and its spans by `trace_id`. |
+| `list_networks` | List Docker networks across local and configured remote hosts. |
+| `list_volumes` | List Docker volumes across local and configured remote hosts. |
+| `list_images` | List Docker images across hosts, with optional `dangling_only` filter. |
+| `get_audit_log` | Return the most recent GoWatch audit log entries. |
+
+### Opt-In Mutation Tools (4)
+
+Available only when `--allow-mutations` is enabled and read-only mode is off. Each successful mutation invalidates the snapshot cache and is recorded in the audit log.
+
+| Tool | Description |
+| --- | --- |
+| `start_container` | Start a stopped container on the target Docker host. |
+| `stop_container` | Gracefully stop a running container on the target Docker host. |
+| `restart_container` | Restart a container on the target Docker host. |
+| `update_container_resources` | Update CPU and memory limits (`cpus`, `memory_mb`, `memory_swap_mb`, `cpu_shares`). |
+
+### Resources (3)
+
+| URI | Description |
+| --- | --- |
+| `gowatch://snapshot` | Full GoWatch observability snapshot JSON with sanitized container logs. |
+| `gowatch://alerts/active` | Currently active (non-resolved) alerts as JSON. |
+| `gowatch://hosts` | Configured Docker hosts with reachability status and container counts. |
+
+### Prompts (3)
+
+| Prompt | Arguments | Description |
+| --- | --- | --- |
+| `diagnose_unhealthy_containers` | _(none)_ | Investigate unhealthy, restarting, exited, or OOM-affected containers across all hosts. |
+| `vps_health_report` | _(none)_ | Generate a concise VPS and Docker fleet health report covering hosts, resources, alerts, and traces. |
+| `investigate_service` | `service` (required), `host` (optional) | Deep-dive investigation into a specific service's status, logs, alerts, and traces. |
+
+### Client Configuration Examples
+
+#### Claude Desktop (`claude_desktop_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "gowatch": {
+      "command": "gowatch",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+#### Claude Code (`.mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "gowatch": {
+      "command": "gowatch",
+      "args": ["mcp", "--config", "/path/to/config.yaml"]
+    }
+  }
+}
+```
+
+#### Cursor (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "gowatch": {
+      "command": "gowatch",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+#### Antigravity (`mcp_config.json`)
+
+```json
+{
+  "mcpServers": {
+    "gowatch": {
+      "command": "gowatch",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+---
+
 ## 🧑‍💻 Development & Build from Source
 
 Requires Go 1.26 or later:

@@ -63,6 +63,21 @@ type VolumeInfo struct {
 	RefCount   int64
 }
 
+// InspectContainer returns the raw Docker inspect response for a container.
+// Callers must sanitize sensitive fields (such as Config.Env values) before
+// exposing them externally.
+func (m *Manager) InspectContainer(ctx context.Context, host, containerID string) (container.InspectResponse, error) {
+	cli, err := m.clientFor(host)
+	if err != nil {
+		return container.InspectResponse{}, err
+	}
+	res, err := cli.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
+	if err != nil {
+		return container.InspectResponse{}, err
+	}
+	return res.Container, nil
+}
+
 // InspectContainerResources returns the configured CPU and memory limits for a container.
 func (m *Manager) InspectContainerResources(ctx context.Context, host, containerID string) (ContainerLimits, error) {
 	cli, err := m.clientFor(host)

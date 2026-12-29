@@ -68,7 +68,11 @@ func renderUsage(w io.Writer, fs *flag.FlagSet, useColor bool) {
 	_, _ = fmt.Fprintf(w, "  %s\n\n", paint("2", "Real-time Docker, Multi-Host SSH & AWS Terminal Observability"))
 
 	_, _ = fmt.Fprintln(w, paint("1;97", "USAGE"))
-	_, _ = fmt.Fprintf(w, "  %s %s\n\n", paint("1;36", "gowatch"), paint("2", "[flags]"))
+	_, _ = fmt.Fprintf(w, "  %s %s\n", paint("1;36", "gowatch"), paint("2", "[flags]"))
+	_, _ = fmt.Fprintf(w, "  %s %s %s\n\n", paint("1;36", "gowatch"), paint("1;32", "mcp"), paint("2", "[flags]"))
+
+	_, _ = fmt.Fprintln(w, paint("1;97", "COMMANDS"))
+	_, _ = fmt.Fprintf(w, "  %s   %s\n\n", paint("1;32", "mcp"), "Start the Model Context Protocol (MCP) server (stdio or http)")
 
 	_, _ = fmt.Fprintln(w, paint("1;97", "FLAGS"))
 	type flagRow struct {
@@ -115,6 +119,7 @@ func renderUsage(w io.Writer, fs *flag.FlagSet, useColor bool) {
 		{"gowatch --theme dark", "Start with the Dark color theme"},
 		{"gowatch --config ~/.gowatch/config.yaml", "Use a specific config file"},
 		{"gowatch --print-default-config", "Print a commented config template"},
+		{"gowatch mcp", "Start the MCP server (stdio transport)"},
 	}
 	maxCmd := 0
 	for _, ex := range examples {

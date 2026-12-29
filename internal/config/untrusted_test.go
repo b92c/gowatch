@@ -602,3 +602,172 @@ alerts:
 		}
 	})
 }
+
+func TestWorkingDirectoryMCPPolicy(t *testing.T) {
+	const (
+		hint1 = "~/.gowatch/config.yaml"
+		hint2 = "--config"
+	)
+
+	t.Run("rejects unsafe overrides", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			content string
+			wantErr []string
+		}{
+			{
+				name:    "allow_mutations true rejected",
+				content: "mcp:\n  allow_mutations: true\n",
+				wantErr: []string{"mcp.allow_mutations", hint1, hint2},
+			},
+			{
+				name:    "read_only false rejected",
+				content: "mcp:\n  read_only: false\n",
+				wantErr: []string{"mcp.read_only", hint1, hint2},
+			},
+			{
+				name:    "read_only off rejected",
+				content: "mcp:\n  read_only: off\n",
+				wantErr: []string{"mcp.read_only"},
+			},
+			{
+				name:    "read_only no rejected",
+				content: "mcp:\n  read_only: no\n",
+				wantErr: []string{"mcp.read_only"},
+			},
+			{
+				name:    "read_only through merge key rejected",
+				content: "mcp:\n  <<: {read_only: false}\n",
+				wantErr: []string{"mcp.read_only"},
+			},
+			{
+				name:    "read_only through root merge key rejected",
+				content: "<<: {mcp: {read_only: false}}\n",
+				wantErr: []string{"mcp.read_only"},
+			},
+			{
+				name:    "read_only through alias rejected",
+				content: "filters:\n  persist: &off false\nmcp:\n  read_only: *off\n",
+				wantErr: []string{"mcp.read_only"},
+			},
+			{
+				name:    "transport http rejected",
+				content: "mcp:\n  transport: http\n",
+				wantErr: []string{"mcp.transport", hint1, hint2},
+			},
+			{
+				name:    "transport HTTP rejected case-insensitive",
+				content: "mcp:\n  transport: \" HTTP \"\n",
+				wantErr: []string{"mcp.transport"},
+			},
+			{
+				name:    "non-loopback address rejected",
+				content: "mcp:\n  address: \"0.0.0.0:8765\"\n",
+				wantErr: []string{"mcp.address", "0.0.0.0:8765", hint1, hint2},
+			},
+			{
+				name:    "hostname address rejected",
+				content: "mcp:\n  address: \"mcp.example.com:8765\"\n",
+				wantErr: []string{"mcp.address"},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				work := t.TempDir()
+				writeFile(t, localConfigPath(work), tt.content)
+				_, _, err := Load(LoadOptions{WorkDir: work})
+				if err == nil {
+					t.Fatalf("Load() succeeded, want error containing %v", tt.wantErr)
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q does not contain %q", err, want)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("allows read_only true and loopback address", func(t *testing.T) {
+		work := t.TempDir()
+		writeFile(t, localConfigPath(work), "mcp:\n  read_only: true\n  address: \"127.0.0.1:9999\"\n")
+		cfg, _, err := Load(LoadOptions{WorkDir: work})
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.MCP.ReadOnly == nil || !*cfg.MCP.ReadOnly {
+			t.Errorf("MCP.ReadOnly = %v, want true", cfg.MCP.ReadOnly)
+		}
+		if cfg.MCP.Address != "127.0.0.1:9999" {
+			t.Errorf("MCP.Address = %q, want 127.0.0.1:9999", cfg.MCP.Address)
+		}
+	})
+
+	t.Run("preserves trusted MCP values when untrusted clears them", func(t *testing.T) {
+		home, work := t.TempDir(), t.TempDir()
+		writeFile(t, globalConfigPath(home), `
+mcp:
+  transport: http
+  address: "127.0.0.1:9765"
+  read_only: true
+  allow_mutations: true
+`)
+		writeFile(t, localConfigPath(work), `
+mcp:
+  transport: ""
+  address: ""
+  allow_mutations: false
+`)
+		cfg, _, err := Load(LoadOptions{HomeDir: home, WorkDir: work})
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if cfg.MCP.Transport != "http" {
+			t.Errorf("MCP.Transport = %q, want http", cfg.MCP.Transport)
+		}
+		if cfg.MCP.Address != "127.0.0.1:9765" {
+			t.Errorf("MCP.Address = %q, want 127.0.0.1:9765", cfg.MCP.Address)
+		}
+		if cfg.MCP.ReadOnly == nil || !*cfg.MCP.ReadOnly {
+			t.Errorf("MCP.ReadOnly = %v, want true", cfg.MCP.ReadOnly)
+		}
+		if !cfg.MCP.AllowMutations {
+			t.Error("MCP.AllowMutations = false, want true preserved from trusted config")
+		}
+	})
+
+	t.Run("accepts unsafe MCP settings from home and explicit config", func(t *testing.T) {
+		content := "mcp:\n  transport: http\n  address: \"0.0.0.0:8765\"\n  read_only: false\n  allow_mutations: true\n"
+		for _, tc := range []struct {
+			opts func() LoadOptions
+			name string
+		}{
+			{
+				name: "home",
+				opts: func() LoadOptions {
+					home := t.TempDir()
+					writeFile(t, globalConfigPath(home), content)
+					return LoadOptions{HomeDir: home}
+				},
+			},
+			{
+				name: "explicit",
+				opts: func() LoadOptions {
+					p := filepath.Join(t.TempDir(), "custom.yaml")
+					writeFile(t, p, content)
+					return LoadOptions{ExplicitPath: p}
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg, _, err := Load(tc.opts())
+				if err != nil {
+					t.Fatalf("Load() error = %v", err)
+				}
+				if cfg.MCP.Transport != "http" || cfg.MCP.Address != "0.0.0.0:8765" || cfg.MCP.ReadOnlyEnabled() || !cfg.MCP.AllowMutations {
+					t.Errorf("MCP = %+v, want all overrides applied", cfg.MCP)
+				}
+			})
+		}
+	})
+}

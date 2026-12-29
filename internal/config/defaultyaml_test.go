@@ -94,7 +94,11 @@ func TestDefaultYAML(t *testing.T) {
 
 	t.Run("documents presets and hardening policies", func(t *testing.T) {
 		text := string(out)
-		for _, want := range []string{"default", "vim", "emacs", "GOWATCH_REPORT_API_TOKEN", "tightening-only"} {
+		for _, want := range []string{
+			"default", "vim", "emacs", "GOWATCH_REPORT_API_TOKEN", "tightening-only",
+			"# mcp:", "transport: stdio", `address: "127.0.0.1:8765"`, "cache_ttl: 2s",
+			"max_log_lines: 200", "max_response_bytes: 262144", "read_only: true", "allow_mutations: false",
+		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("DefaultYAML should mention %q", want)
 			}

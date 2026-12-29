@@ -226,3 +226,60 @@ func TestManagementConfigDefaultsAndConfirmActions(t *testing.T) {
 		t.Errorf("DefaultShell = %q, want /bin/bash", cfg.Management.DefaultShell)
 	}
 }
+
+func TestMCPConfigDefaultsAndLoading(t *testing.T) {
+	def := Default()
+	if !def.MCP.ReadOnlyEnabled() {
+		t.Error("MCP.ReadOnlyEnabled() default = false, want true")
+	}
+	if def.MCP.ReadOnly != nil {
+		t.Errorf("MCP.ReadOnly default = %v, want nil", *def.MCP.ReadOnly)
+	}
+	if def.MCP.Transport != "stdio" {
+		t.Errorf("MCP.Transport = %q, want stdio", def.MCP.Transport)
+	}
+	if def.MCP.Address != "127.0.0.1:8765" {
+		t.Errorf("MCP.Address = %q, want 127.0.0.1:8765", def.MCP.Address)
+	}
+	if def.MCP.CacheTTL != 2*time.Second {
+		t.Errorf("MCP.CacheTTL = %s, want 2s", def.MCP.CacheTTL)
+	}
+	if def.MCP.MaxLogLines != 200 {
+		t.Errorf("MCP.MaxLogLines = %d, want 200", def.MCP.MaxLogLines)
+	}
+	if def.MCP.MaxResponseBytes != 262144 {
+		t.Errorf("MCP.MaxResponseBytes = %d, want 262144", def.MCP.MaxResponseBytes)
+	}
+	if def.MCP.AllowMutations {
+		t.Error("MCP.AllowMutations default = true, want false")
+	}
+
+	cfg, err := loadYAML(t, `
+mcp:
+  transport: http
+  address: 127.0.0.1:9765
+  cache_ttl: 5s
+  max_log_lines: 100
+  max_response_bytes: 65536
+  read_only: false
+  allow_mutations: true
+`)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	want := MCPConfig{
+		ReadOnly:         boolPtr(false),
+		Transport:        "http",
+		Address:          "127.0.0.1:9765",
+		CacheTTL:         5 * time.Second,
+		MaxLogLines:      100,
+		MaxResponseBytes: 65536,
+		AllowMutations:   true,
+	}
+	if !reflect.DeepEqual(cfg.MCP, want) {
+		t.Errorf("MCP = %+v, want %+v", cfg.MCP, want)
+	}
+	if cfg.MCP.ReadOnlyEnabled() {
+		t.Error("ReadOnlyEnabled() = true, want false")
+	}
+}

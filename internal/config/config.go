@@ -15,15 +15,20 @@ import (
 // Built-in defaults. They reproduce the values that used to be hard-coded, so
 // running without any config file behaves exactly as before.
 const (
-	defaultRefreshInterval    = 2 * time.Second
-	defaultTailLines          = 50
-	defaultOTLPAddress        = "127.0.0.1:4318"
-	defaultReportingAddress   = "127.0.0.1:9090"
-	defaultMaxConcurrency     = 16
-	defaultMaxRefreshInterval = 10 * time.Second
-	defaultManagementShell    = "/bin/sh"
-	defaultExecTimeout        = 30 * time.Second
-	defaultStopTimeout        = 10 * time.Second
+	defaultRefreshInterval     = 2 * time.Second
+	defaultTailLines           = 50
+	defaultOTLPAddress         = "127.0.0.1:4318"
+	defaultReportingAddress    = "127.0.0.1:9090"
+	defaultMaxConcurrency      = 16
+	defaultMaxRefreshInterval  = 10 * time.Second
+	defaultManagementShell     = "/bin/sh"
+	defaultExecTimeout         = 30 * time.Second
+	defaultStopTimeout         = 10 * time.Second
+	defaultMCPTransport        = "stdio"
+	defaultMCPAddress          = "127.0.0.1:8765"
+	defaultMCPCacheTTL         = 2 * time.Second
+	defaultMCPMaxLogLines      = 200
+	defaultMCPMaxResponseBytes = 262144
 )
 
 // DefaultThemeName is the theme used when theme.name is empty. The UI package
@@ -43,6 +48,7 @@ type Config struct {
 	Audit           AuditConfig       `yaml:"audit"`
 	Filters         FiltersConfig     `yaml:"filters"`
 	Management      ManagementConfig  `yaml:"management"`
+	MCP             MCPConfig         `yaml:"mcp"`
 	Alerts          AlertsConfig      `yaml:"alerts"`
 	Performance     PerformanceConfig `yaml:"performance"`
 	History         HistoryConfig     `yaml:"history"`
@@ -63,6 +69,23 @@ type ManagementConfig struct {
 // confirmation. When unset, confirmations are enabled by default.
 func (m ManagementConfig) ConfirmActionsEnabled() bool {
 	return m.ConfirmActions == nil || *m.ConfirmActions
+}
+
+// MCPConfig controls the embedded Model Context Protocol (MCP) server.
+type MCPConfig struct {
+	ReadOnly         *bool         `yaml:"read_only"`
+	Transport        string        `yaml:"transport"`
+	Address          string        `yaml:"address"`
+	CacheTTL         time.Duration `yaml:"cache_ttl"`
+	MaxLogLines      int           `yaml:"max_log_lines"`
+	MaxResponseBytes int           `yaml:"max_response_bytes"`
+	AllowMutations   bool          `yaml:"allow_mutations"`
+}
+
+// ReadOnlyEnabled reports whether the MCP server runs in read-only mode.
+// When unset, read-only mode is enabled by default.
+func (m MCPConfig) ReadOnlyEnabled() bool {
+	return m.ReadOnly == nil || *m.ReadOnly
 }
 
 // HostConfig defines a Docker daemon endpoint for multi-host monitoring.
@@ -212,6 +235,14 @@ func Default() Config {
 			ExecTimeout:  defaultExecTimeout,
 			StopTimeout:  defaultStopTimeout,
 			ReadOnly:     false,
+		},
+		MCP: MCPConfig{
+			Transport:        defaultMCPTransport,
+			Address:          defaultMCPAddress,
+			CacheTTL:         defaultMCPCacheTTL,
+			MaxLogLines:      defaultMCPMaxLogLines,
+			MaxResponseBytes: defaultMCPMaxResponseBytes,
+			AllowMutations:   false,
 		},
 	}
 }
