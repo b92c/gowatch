@@ -80,10 +80,10 @@ type Dashboard struct {
 }
 
 // Options customizes a Dashboard. The zero value gives the built-in look and
-// keys: the dark theme, every panel visible with equal heights and the default
+// keys: the nord theme, every panel visible with equal heights and the default
 // keymap.
 type Options struct {
-	// Theme is the resolved color theme; nil means the dark theme.
+	// Theme is the resolved color theme; nil means the nord theme.
 	Theme *Theme
 	// Keymap says which key runs which action, as built by BuildKeymap; nil
 	// means the default keymap.
@@ -108,7 +108,7 @@ func NewDashboard() *Dashboard {
 // layout. It applies the theme to tview's global styles, so it must run before
 // another dashboard with a different theme is created.
 func NewDashboardWithOptions(opts Options) *Dashboard {
-	theme := darkTheme()
+	theme := nordTheme()
 	if opts.Theme != nil {
 		theme = *opts.Theme
 	}

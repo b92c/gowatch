@@ -203,7 +203,8 @@ func legacyContainers() docker.Containers {
 }
 
 func TestDarkThemeLogBadgesMatchTheOriginal(t *testing.T) {
-	d := NewDashboard()
+	dark := darkTheme()
+	d := NewDashboardWithOptions(Options{Theme: &dark})
 	levels := []metrics.LogLevel{
 		metrics.LogLevelUnknown, metrics.LogLevelTrace, metrics.LogLevelDebug, metrics.LogLevelInfo,
 		metrics.LogLevelWarn, metrics.LogLevelError, metrics.LogLevelFatal, metrics.LogLevel(99),
@@ -216,7 +217,8 @@ func TestDarkThemeLogBadgesMatchTheOriginal(t *testing.T) {
 }
 
 func TestDarkThemeServiceColorsMatchTheOriginal(t *testing.T) {
-	d := NewDashboard()
+	dark := darkTheme()
+	d := NewDashboardWithOptions(Options{Theme: &dark})
 	containers := legacyContainers()
 
 	names := []string{"not-listed", ""}
@@ -250,7 +252,8 @@ func TestDarkThemeServiceColorsMatchTheOriginal(t *testing.T) {
 }
 
 func TestDarkThemeLogLinesMatchTheOriginal(t *testing.T) {
-	d := newTestDashboard(t, Options{})
+	dark := darkTheme()
+	d := newTestDashboard(t, Options{Theme: &dark})
 	containers := legacyContainers()
 	for i, level := range []metrics.LogLevel{
 		metrics.LogLevelUnknown, metrics.LogLevelTrace, metrics.LogLevelDebug, metrics.LogLevelInfo,
@@ -307,7 +310,8 @@ func TestDarkThemeResourcesViewMatchesTheOriginal(t *testing.T) {
 	clock := regexpClock()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := newTestDashboard(t, Options{})
+			dark := darkTheme()
+			d := newTestDashboard(t, Options{Theme: &dark})
 
 			d.updateResourcesView(host, containers, tt.traces, tt.alerts)
 
@@ -321,8 +325,8 @@ func TestDarkThemeResourcesViewMatchesTheOriginal(t *testing.T) {
 }
 
 func TestDarkThemeTextsMatchTheOriginal(t *testing.T) {
-	d := newTestDashboard(t, Options{})
 	theme := darkTheme()
+	d := newTestDashboard(t, Options{Theme: &theme})
 	keymap := DefaultKeymap()
 
 	if got := d.helpBar.GetText(false); got != legacyHelpBarWithHint {
@@ -349,7 +353,8 @@ func TestDarkThemeTextsMatchTheOriginal(t *testing.T) {
 }
 
 func TestDarkThemeBordersAndBackgroundsMatchTheOriginal(t *testing.T) {
-	d := newTestDashboard(t, Options{})
+	dark := darkTheme()
+	d := newTestDashboard(t, Options{Theme: &dark})
 
 	if got := d.helpBar.GetBackgroundColor(); got != tcell.ColorBlack {
 		t.Errorf("help bar background = %v, want black", got)
@@ -384,7 +389,8 @@ func TestDarkThemeLeavesTviewStylesAtTheirDefaults(t *testing.T) {
 	// Start from a state other than the default, as a previous theme would.
 	lightTheme().Apply()
 
-	NewDashboard()
+	dark := darkTheme()
+	NewDashboardWithOptions(Options{Theme: &dark})
 
 	if tview.Styles != legacyStyles {
 		t.Errorf("tview.Styles after the dark theme = %+v, want tview's defaults %+v", tview.Styles, legacyStyles)
@@ -416,7 +422,8 @@ func TestDarkThemeTableColorsMatchTheOriginal(t *testing.T) {
 	}
 
 	t.Run("docker services", func(t *testing.T) {
-		d := newTestDashboard(t, Options{})
+		dark := darkTheme()
+		d := newTestDashboard(t, Options{Theme: &dark})
 		d.Update(sampleContainers())
 		checkRow(t, d.servicesTable, 0, []tcell.Color{y, y, y, y, y, y, y, y, y, y, y, y})
 		checkRow(t, d.servicesTable, 1, []tcell.Color{w, g, lb, w, w, w, w, w, w, w, g, gr}) // running, no OOM
@@ -424,7 +431,8 @@ func TestDarkThemeTableColorsMatchTheOriginal(t *testing.T) {
 	})
 
 	t.Run("aws resources", func(t *testing.T) {
-		d := newTestDashboard(t, Options{})
+		dark := darkTheme()
+		d := newTestDashboard(t, Options{Theme: &dark})
 		d.awsViewMode = true
 		containers := sampleContainers()
 		containers.AWS.Region = "us-east-1"
@@ -441,7 +449,8 @@ func TestDarkThemeTableColorsMatchTheOriginal(t *testing.T) {
 	})
 
 	t.Run("alerts modal", func(t *testing.T) {
-		d := newTestDashboard(t, Options{})
+		dark := darkTheme()
+		d := newTestDashboard(t, Options{Theme: &dark})
 		d.Update(sampleContainers())
 		if got := fgOf(d.alertsModal.GetCell(1, 0)); got != g {
 			t.Errorf("empty alerts message color = %v, want green", got)
@@ -462,11 +471,11 @@ func TestDarkThemeTableColorsMatchTheOriginal(t *testing.T) {
 	})
 }
 
-// A dashboard created with the dark theme and the layout the example
+// A dashboard created with the nord theme and the layout the example
 // configuration spells out is the same dashboard as NewDashboard(): every
 // character and every color of every page matches.
-func TestDefaultDashboardEqualsExplicitDarkDashboard(t *testing.T) {
-	explicitTheme := darkTheme()
+func TestDefaultDashboardEqualsExplicitNordDashboard(t *testing.T) {
+	explicitTheme := nordTheme()
 	explicit := config.LayoutConfig{
 		Services:  config.ServicesLayout{Height: 1},
 		Resources: config.PanelLayout{Visible: boolPtr(true), Height: 1},
