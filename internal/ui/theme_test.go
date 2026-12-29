@@ -127,7 +127,7 @@ func TestResolveTheme(t *testing.T) {
 		}
 	})
 
-	t.Run("an empty config is the built-in dark theme", func(t *testing.T) {
+	t.Run("an empty config is the built-in nord theme", func(t *testing.T) {
 		for _, cfg := range []config.ThemeConfig{{}, {Name: " "}, {Colors: map[string]string{}}} {
 			got, err := ResolveTheme(cfg)
 			if err != nil || !reflect.DeepEqual(got, themes[config.DefaultThemeName]) {

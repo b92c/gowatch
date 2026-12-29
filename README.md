@@ -61,8 +61,8 @@ GOWATCH_INSTALL_DIR=$HOME/.local/bin curl -sSL https://raw.githubusercontent.com
 **Launch it:**
 
 ```bash
-gowatch                         # Start with the default dark theme
-gowatch --theme nord            # Try the Nord theme
+gowatch                         # Start with the default Nord theme
+gowatch --theme dark            # Try the classic Dark theme
 gowatch --config ~/.gowatch/config.yaml
 gowatch --help                  # View styled CLI help & docs links
 ```
@@ -82,12 +82,12 @@ Switch themes anytime with `--theme <name>` or `theme.name` in your YAML config 
 <table>
   <tr>
     <td align="center" width="50%">
-      <strong>Dark (default)</strong> — <code>gowatch --theme dark</code><br /><br />
-      <img src=".assets/theme-dark.svg" alt="GoWatch Dark Theme" />
+      <strong>Nord (default)</strong> — <code>gowatch --theme nord</code><br /><br />
+      <img src=".assets/theme-nord.svg" alt="GoWatch Nord Theme" />
     </td>
     <td align="center" width="50%">
-      <strong>Nord</strong> — <code>gowatch --theme nord</code><br /><br />
-      <img src=".assets/theme-nord.svg" alt="GoWatch Nord Theme" />
+      <strong>Dark</strong> — <code>gowatch --theme dark</code><br /><br />
+      <img src=".assets/theme-dark.svg" alt="GoWatch Dark Theme" />
     </td>
   </tr>
   <tr>
@@ -231,7 +231,7 @@ aws:
   enabled: auto            # auto | true | false
 
 theme:
-  name: dark               # dark | light | solarized | nord (--theme replaces it)
+  name: nord               # nord | dark | light | solarized (--theme replaces it)
   # colors:                # override single colors by role, see "Theme Roles" below
   #   accent: "#ff8800"
 
@@ -264,7 +264,7 @@ keybindings:               # keyboard shortcuts, see "Keybindings" below
 
 ### Theme Roles
 
-`theme.name` picks one of the built-in themes: `dark` (the default), `light`, `solarized` (Solarized Dark) or `nord`. The `--theme` flag replaces the name from the file. Names are case-insensitive, and an unknown name stops GoWatch at startup with the list of valid ones. The `light`, `solarized` and `nord` themes use true-color values, so they look best in a terminal with true-color support.
+`theme.name` picks one of the built-in themes: `nord` (the default), `dark`, `light`, or `solarized` (Solarized Dark). The `--theme` flag replaces the name from the file. Names are case-insensitive, and an unknown name stops GoWatch at startup with the list of valid ones. The `light`, `solarized` and `nord` themes use true-color values, so they look best in a terminal with true-color support.
 
 `theme.colors` overrides single colors on top of the chosen theme. The key is a role and the value is a color name known to tcell (such as `yellow`, `navy`, `aqua` or `silver`; `cyan` and `magenta` also work) or `#rrggbb`. Quote the `#rrggbb` form in YAML, because `#` starts a comment.
 

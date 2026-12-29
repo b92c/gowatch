@@ -116,7 +116,7 @@ aws:
 	fmt.Fprintf(&b, "  enabled: %s       # auto | true | false; auto detects the AWS_* environment\n", def.AWS.Enabled)
 
 	b.WriteString(`
-# Color theme: dark (the original look), light, solarized or nord.
+# Color theme: nord (the default), dark, light or solarized.
 # --theme <name> on the command line overrides the name.
 theme:
 `)

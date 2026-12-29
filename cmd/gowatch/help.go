@@ -112,7 +112,7 @@ func renderUsage(w io.Writer, fs *flag.FlagSet, useColor bool) {
 		desc string
 	}{
 		{"gowatch", "Start the live dashboard"},
-		{"gowatch --theme nord", "Start with the Nord color theme"},
+		{"gowatch --theme dark", "Start with the Dark color theme"},
 		{"gowatch --config ~/.gowatch/config.yaml", "Use a specific config file"},
 		{"gowatch --print-default-config", "Print a commented config template"},
 	}

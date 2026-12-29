@@ -219,8 +219,8 @@ func TestNewDashboardDefaults(t *testing.T) {
 
 	dash := NewDashboard()
 
-	if !reflect.DeepEqual(dash.theme, darkTheme()) {
-		t.Errorf("default theme = %+v, want the dark theme", dash.theme)
+	if !reflect.DeepEqual(dash.theme, nordTheme()) {
+		t.Errorf("default theme = %+v, want the nord theme", dash.theme)
 	}
 	if want := (panelVisibility{resources: true, logs: true, helpBar: true}); dash.visible != want {
 		t.Errorf("default panels = %+v, want all visible", dash.visible)

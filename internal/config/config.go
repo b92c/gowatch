@@ -29,7 +29,7 @@ const (
 // DefaultThemeName is the theme used when theme.name is empty. The UI package
 // defines the built-in themes; the name lives here so the example configuration
 // can mention it without importing the UI.
-const DefaultThemeName = "dark"
+const DefaultThemeName = "nord"
 
 // Config is the complete GoWatch configuration.
 type Config struct {

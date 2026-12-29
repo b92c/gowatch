@@ -329,7 +329,7 @@ func parseColor(value string) (tcell.Color, bool) {
 	return tcell.ColorDefault, false
 }
 
-// ResolveTheme builds the theme named in cfg (dark when the name is empty) and
+// ResolveTheme builds the theme named in cfg (nord when the name is empty) and
 // applies the per-role color overrides on top. Unknown theme names, unknown
 // roles and colors that cannot be read are all reported together.
 func ResolveTheme(cfg config.ThemeConfig) (Theme, error) {
@@ -342,7 +342,7 @@ func ResolveTheme(cfg config.ThemeConfig) (Theme, error) {
 	theme, ok := BuiltinThemes()[name]
 	if !ok {
 		errs = append(errs, fmt.Errorf("theme: no built-in theme named %q (valid themes: %s)", cfg.Name, strings.Join(ThemeNames(), ", ")))
-		theme = darkTheme()
+		theme = nordTheme()
 	}
 
 	roles := make(map[string]colorRole, len(colorRoles))
