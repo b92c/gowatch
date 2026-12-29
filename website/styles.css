@@ -634,6 +634,16 @@ kbd {
   min-width: 0;
 }
 
+.tab-panels > [role="tabpanel"][hidden] {
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tab-panels > [role="tabpanel"]:not([hidden]) {
+  position: relative;
+  z-index: 1;
+}
+
 .tab-panel-body {
   min-width: 0;
 }
